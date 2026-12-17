@@ -1,0 +1,88 @@
+
+* {
+    bg: #080808;
+    fg: #eeeeee;
+    muted: #777777;
+    border: #292929;
+
+    background-color: transparent;
+    text-color: @fg;
+
+    font: "JetBrainsMono Nerd Font 11";
+}
+
+window {
+    width: 620px;
+    border: 1px;
+    border-color: @border;
+    border-radius: 0px;
+
+    background-color: @bg;
+    padding: 20px;
+}
+
+mainbox {
+    background-color: @bg;
+    spacing: 16px;
+    children: [ inputbar, listview ];
+}
+
+inputbar {
+    background-color: #101010;
+    border: 1px;
+    border-color: @border;
+    padding: 12px;
+    spacing: 10px;
+
+    children: [ prompt, entry ];
+}
+
+prompt {
+    text-color: @muted;
+    background-color: transparent;
+}
+
+entry {
+    text-color: @fg;
+    placeholder: "SEARCH APPLICATIONS...";
+    placeholder-color: @muted;
+    background-color: transparent;
+}
+
+listview {
+    background-color: @bg;
+    columns: 1;
+    lines: 6;
+    spacing: 4px;
+    fixed-height: true;
+    scrollbar: false;
+}
+
+element {
+    padding: 10px;
+    background-color: transparent;
+    text-color: @fg;
+    spacing: 12px;
+}
+
+element selected {
+    background-color: @fg;
+    text-color: @bg;
+}
+
+element-text {
+    background-color: transparent;
+    text-color: inherit;
+    vertical-align: 0.5;
+}
+
+element-icon {
+    size: 20px;
+    background-color: transparent;
+}
+
+message {
+    background-color: transparent;
+    text-color: @muted;
+    padding: 10px;
+}
