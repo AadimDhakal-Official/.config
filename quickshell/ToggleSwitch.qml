@@ -10,7 +10,7 @@ Item {
     signal toggled()
 
     width: 300
-    height: 44
+    height: 48
 
     Column {
         anchors.verticalCenter: parent.verticalCenter
@@ -18,37 +18,38 @@ Item {
 
         Text {
             text: sw.label
-            color: "#e8eee9"
-            font.family: "monospace"
-            font.pixelSize: 12
+            color: Theme.paper
+            font.family: Theme.ui
+            font.pixelSize: 14
         }
 
         Text {
             visible: sw.sub !== ""
             text: sw.sub
-            color: "#728078"
-            font.family: "monospace"
-            font.pixelSize: 10
+            color: Theme.grey
+            font.family: Theme.ui
+            font.pixelSize: 12
         }
     }
 
     Rectangle {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: 42
-        height: 22
-        radius: 11
-        color: sw.checked ? "#3dff8b" : "#202a24"
-        Behavior on color { ColorAnimation { duration: 140 } }
+        width: 44
+        height: 24
+        radius: 12
+        color: sw.checked ? Theme.red : Theme.raised
+        border.color: sw.checked ? Theme.red : Theme.line
+        Behavior on color { ColorAnimation { duration: 130 } }
 
         Rectangle {
             y: 3
             x: sw.checked ? 23 : 3
-            width: 16
-            height: 16
-            radius: 8
-            color: sw.checked ? "#000000" : "#e8eee9"
-            Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            width: 18
+            height: 18
+            radius: 9
+            color: sw.checked ? Theme.textOnRed : Theme.grey
+            Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
     }
 

@@ -1,62 +1,56 @@
 import QtQuick
 
-// A large toggle tile with a title and a status line
+// A toggle tile: title, status line, and a red marker when it is on
 Rectangle {
     id: tile
 
     property string title: ""
     property string subtitle: ""
     property bool active: false
-    property bool glow: false
+    property bool glow: false      // kept so older code still works; no visual any more
     signal clicked()
 
     width: 200
     height: 64
-    radius: 12
-    color: active ? "#132a1d" : area.containsMouse ? "#111512" : "#0d110e"
-    border.color: active ? "#3dff8b" : "#202a24"
+    radius: 10
+    color: active ? Theme.redWash : area.containsMouse ? Theme.hover : Theme.raised
+    border.color: active ? Theme.redDim : Theme.line
     border.width: 1
-    Behavior on color { ColorAnimation { duration: 120 } }
+    Behavior on color { ColorAnimation { duration: 110 } }
 
-    Repeater {
-        model: 3
-
-        Rectangle {
-            required property int index
-            z: -1
-            visible: tile.glow
-            anchors.fill: parent
-            anchors.margins: -2 * (index + 1)
-            radius: tile.radius + 2 * (index + 1)
-            color: "transparent"
-            border.width: 2
-            border.color: Qt.rgba(0.24, 1, 0.55, 0.35 - index * 0.1)
-        }
+    Rectangle {
+        visible: tile.active
+        x: 0
+        y: 14
+        width: 3
+        height: parent.height - 28
+        radius: 2
+        color: Theme.red
     }
 
     Column {
-        x: 16
+        x: 18
         width: parent.width - 32
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 4
+        spacing: 3
 
         Text {
             width: parent.width
             elide: Text.ElideRight
             text: tile.title
-            color: tile.active ? "#3dff8b" : "#e8eee9"
-            font.family: "monospace"
-            font.pixelSize: 12
-            font.bold: true
+            color: Theme.paper
+            font.family: Theme.ui
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
         }
 
         Text {
             width: parent.width
             elide: Text.ElideRight
             text: tile.subtitle
-            color: "#728078"
-            font.family: "monospace"
-            font.pixelSize: 10
+            color: Theme.grey
+            font.family: Theme.ui
+            font.pixelSize: 12
         }
     }
 

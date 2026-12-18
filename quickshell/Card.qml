@@ -1,35 +1,32 @@
 import QtQuick
 
-// A titled section box. Anything placed inside is stacked vertically.
+// A titled section. Anything placed inside is stacked vertically.
 Rectangle {
     id: card
 
     property string title: ""
     default property alias content: body.data
 
-    color: "#0d110e"
+    color: Theme.surface
     radius: 12
-    border.color: "#202a24"
-    border.width: 1
-    implicitHeight: body.implicitHeight + (title !== "" ? 56 : 32)
+    implicitHeight: body.implicitHeight + (title !== "" ? 62 : 36)
 
     Text {
         visible: card.title !== ""
-        x: 16
-        y: 15
+        x: 18
+        y: 16
         text: card.title
-        color: "#728078"
-        font.family: "monospace"
-        font.pixelSize: 10
-        font.bold: true
-        font.letterSpacing: 1.5
+        color: Theme.paper
+        font.family: Theme.ui
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
     }
 
     Column {
         id: body
-        x: 16
-        y: card.title !== "" ? 40 : 16
-        width: card.width - 32
-        spacing: 12
+        x: 18
+        y: card.title !== "" ? 44 : 18
+        width: card.width - 36
+        spacing: 14
     }
 }

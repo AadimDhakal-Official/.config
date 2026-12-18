@@ -11,13 +11,19 @@ import Quickshell.Bluetooth
 ShellRoot {
     id: root
 
-    // Theme: set accent to "#eeeeee" for pure monochrome
-    readonly property color accent: "#3dff8b"
-    readonly property color black: "#080a09"
-    readonly property color surface: "#111512"
-    readonly property color white: "#e8eee9"
-    readonly property color grey: "#728078"
-    readonly property color border: "#202a24"
+    // Colours live in Theme.qml. These names stay so the rest of the shell keeps working.
+    readonly property color accent: Theme.red
+    readonly property color black: Theme.black
+    readonly property color surface: Theme.surface
+    readonly property color white: Theme.paper
+    readonly property color grey: Theme.grey
+    readonly property color border: Theme.line
+    readonly property color warn: Theme.amber
+    readonly property color selected: Theme.redWash
+    readonly property color textOnAccent: Theme.textOnRed
+
+    // what each workspace is for (index 0 is workspace 1). Change these to suit your workflow.
+    readonly property var workspaceNames: ["term", "code", "web", "docs", "git", "db", "test", "chat", "music", "misc"]
 
     property date now: new Date()
     property int calendarMonth: new Date().getMonth()
@@ -61,7 +67,8 @@ ShellRoot {
         triggeredOnStart: true
         running: root.openPanel === "quick" ||
                  (root.openPanel === "settings" &&
-                  (root.settingsPage === "HOME" || root.settingsPage === "DISPLAY"))
+                  (root.settingsPage === "HOME" || root.settingsPage === "DISPLAY" ||
+                   root.settingsPage === "SYSTEM" || root.settingsPage === "ABOUT"))
         onTriggered: {
             if (!statsProc.running) statsProc.running = true
             if (!brightProc.running) brightProc.running = true
@@ -229,10 +236,15 @@ ShellRoot {
             openPanel = ""
     }
 
-    onOpenPanelChanged: {
+    // scan for networks while the dropdown or the control center Wi-Fi page is open
+    function updateScanner() {
         if (wifiDevice)
-            wifiDevice.scannerEnabled = openPanel === "network"
+            wifiDevice.scannerEnabled = openPanel === "network" ||
+                                        (openPanel === "settings" && settingsPage === "WI-FI")
     }
+
+    onOpenPanelChanged: updateScanner()
+    onSettingsPageChanged: updateScanner()
 
     // ---------- calendar ----------
 
@@ -379,11 +391,39 @@ ShellRoot {
                 right: 10
             }
 
-            Rectangle { width: leftRow.width + 24; height: parent.height; radius: 12; color: root.black; border.color: root.border }
-            Rectangle { anchors.centerIn: parent; width: clockRow.width + 32; height: parent.height; radius: 12; color: root.black; border.color: root.border }
-            Rectangle { anchors.right: parent.right; width: rightRow.width + 12; height: parent.height; radius: 12; color: root.black; border.color: root.border }
+            // The bar is three floating islands (left, clock, right) with the wallpaper showing between them.
+            readonly property color islandColor: Qt.rgba(0.043, 0.035, 0.035, 0.92)
 
-            // LEFT BRAND + WORKSPACES
+            Rectangle {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: leftRow.width + 24
+                height: 34
+                radius: 12
+                color: bar.islandColor
+                border.color: root.border
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: clockRow.width + 32
+                height: 34
+                radius: 12
+                color: bar.islandColor
+                border.color: root.border
+            }
+
+            Rectangle {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: rightRow.width + 16
+                height: 34
+                radius: 12
+                color: bar.islandColor
+                border.color: root.border
+            }
+
+            // LEFT: wordmark and workspaces
 
             Row {
                 id: leftRow
@@ -392,86 +432,120 @@ ShellRoot {
                     leftMargin: 12
                     verticalCenter: parent.verticalCenter
                 }
-                spacing: 9
+                spacing: 12
 
-                Text {
-                    text: "▰"
-                    font.pixelSize: 15
-                    color: root.accent
+                // A small ink stamp, like a seal pressed on a letter: the "pa" of Palpasa.
+                // It sits a little crooked on purpose and straightens when you hover it.
+                Item {
+                    id: stamp
                     anchors.verticalCenter: parent.verticalCenter
-                    font.family: "monospace"
+                    width: 26
+                    height: 26
+                    rotation: stampArea.containsMouse ? 0 : -6
+                    Behavior on rotation { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 6
+                        color: "transparent"
+                        border.width: 2
+                        border.color: root.accent
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        anchors.verticalCenterOffset: 1
+                        text: "प"
+                        color: root.accent
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+
+                    MouseArea {
+                        id: stampArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.togglePanel("settings", bar.modelData)
+                    }
                 }
-                Text {
-                    text: "PALPASA"
-                    font.pixelSize: 13
-                    font.bold: true
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.white
-                    font.family: "monospace"
-                }
-                Text {
-                    text: "×"
-                    font.pixelSize: 13
-                    color: root.grey
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.family: "monospace"
-                }
-                Text {
-                    text: "LOKI"
-                    font.pixelSize: 13
-                    font.bold: true
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.white
-                    font.family: "monospace"
-                }
-                Rectangle { width: 1; height: 19; color: root.border; anchors.verticalCenter: parent.verticalCenter }
-                Text {
-                    text: "ARCH LINUX"
-                    font.pixelSize: 9
-                    color: root.grey
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.family: "monospace"
-                }
-                Rectangle { width: 1; height: 19; color: root.border; anchors.verticalCenter: parent.verticalCenter }
+
+                Rectangle { width: 1; height: 16; color: root.border; anchors.verticalCenter: parent.verticalCenter }
 
                 Row {
-                    spacing: 5
+                    spacing: 2
                     anchors.verticalCenter: parent.verticalCenter
 
+                    // workspaces 1 to 10, each always showing its purpose (see workspaceNames).
+                    // dim = empty, white = has windows, red pill = where you are.
                     Repeater {
-                        model: Hyprland.workspaces
+                        model: 10
 
-                        Rectangle {
+                        Item {
                             id: ws
-                            required property var modelData
+                            required property int index
+                            readonly property int wsId: index + 1
+                            readonly property string wsName: root.workspaceNames[index] || ""
 
-                            visible: modelData.id > 0   // hides special workspaces
-                            width: modelData.active ? 34 : 22
-                            height: 22
-                            radius: 7
-                            color: modelData.focused ? root.accent
-                                 : wsArea.containsMouse ? "#223329" : root.surface
-                            border.width: 1
-                            border.color: modelData.urgent ? "#ff5d5d"
-                                        : modelData.active ? root.accent : root.border
+                            // the Hyprland workspace with this number, or null while it is empty
+                            readonly property var hw: {
+                                var list = Hyprland.workspaces.values
+                                for (var i = 0; i < list.length; i++) {
+                                    if (list[i].id === wsId)
+                                        return list[i]
+                                }
+                                return null
+                            }
+                            readonly property bool focused: hw !== null && hw.focused
+                            readonly property bool urgent: hw !== null && hw.urgent
+                            readonly property bool occupied: hw !== null
 
-                            Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                            Behavior on color { ColorAnimation { duration: 120 } }
+                            height: 26
+                            width: label.width + 16
 
-                            Text {
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 8
+                                color: ws.focused ? root.accent
+                                     : wsArea.containsMouse ? root.surface : "transparent"
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                            }
+
+                            Row {
+                                id: label
                                 anchors.centerIn: parent
-                                text: ws.modelData.id
-                                color: ws.modelData.focused ? "#000000" : root.grey
-                                font.bold: ws.modelData.focused
-                                font.family: "monospace"
-                                font.pixelSize: 10
+                                spacing: 5
+
+                                Text {
+                                    anchors.baseline: nameText.baseline
+                                    text: ws.wsId === 10 ? "0" : ws.wsId
+                                    font.family: Theme.mono
+                                    font.pixelSize: 9
+                                    color: ws.focused ? root.textOnAccent : Theme.dim
+                                    opacity: ws.focused ? 0.7 : 1
+                                }
+
+                                Text {
+                                    id: nameText
+                                    text: ws.wsName
+                                    font.family: Theme.mono
+                                    font.pixelSize: 11
+                                    font.bold: ws.focused
+                                    color: ws.focused ? root.textOnAccent
+                                         : ws.urgent ? root.warn
+                                         : (ws.occupied || wsArea.containsMouse) ? root.white : Theme.dim
+                                }
                             }
 
                             MouseArea {
                                 id: wsArea
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: ws.modelData.activate()
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (ws.hw) ws.hw.activate()
+                                    else Hyprland.dispatch("workspace " + ws.wsId)
+                                }
                             }
                         }
                     }
@@ -483,35 +557,22 @@ ShellRoot {
             Row {
                 id: clockRow
                 anchors.centerIn: parent
-                spacing: 9
 
                 Text {
-                    text: "◈"
-                    color: root.accent
-                    font.pixelSize: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.family: "monospace"
+                    id: hm
+                    text: Qt.formatDateTime(root.now, "HH:mm")
+                    font.family: Theme.mono
+                    font.pixelSize: 15
+                    font.bold: true
+                    color: root.white
                 }
 
-                Row {
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    Text {
-                        id: hm
-                        text: Qt.formatDateTime(root.now, "HH:mm")
-                        font.pixelSize: 17
-                        font.bold: true
-                        color: root.white
-                        font.family: "monospace"
-                    }
-
-                    Text {
-                        anchors.baseline: hm.baseline
-                        text: Qt.formatDateTime(root.now, ":ss")
-                        font.pixelSize: 11
-                        color: root.accent
-                        font.family: "monospace"
-                    }
+                Text {
+                    anchors.baseline: hm.baseline
+                    text: Qt.formatDateTime(root.now, ":ss")
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                    color: root.grey
                 }
             }
 
@@ -527,66 +588,96 @@ ShellRoot {
                 }
             }
 
-            // RIGHT SECTION
+            // RIGHT: network, battery, date
 
             Row {
                 id: rightRow
                 anchors {
                     right: parent.right
-                    rightMargin: 6
+                    rightMargin: 8
                     verticalCenter: parent.verticalCenter
                 }
-                spacing: 6
+                spacing: 4
 
-                // WIFI BUTTON
+                // NETWORK
 
                 Rectangle {
-                    width: 105
+                    id: netBtn
+                    readonly property bool offline: root.connectedName() === "OFFLINE"
+
+                    width: netRow.width + 20
                     height: 28
+                    radius: 8
+                    color: (root.openPanel === "network" && root.openScreen === bar.modelData)
+                           ? root.selected
+                           : hover1.containsMouse ? root.surface : "transparent"
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
                     Row {
+                        id: netRow
                         anchors.centerIn: parent
-                        spacing: 7
-                    
-                        Text {
-                            text: "NET"
-                            color: root.grey
-                            font.family: "monospace"
-                            font.pixelSize: 10
-                        }
-                    
+                        spacing: 8
+
                         Rectangle {
-                            width: 6
-                            height: 6
+                            width: 7
+                            height: 7
+                            radius: 3.5
                             anchors.verticalCenter: parent.verticalCenter
-                            color: root.connectedName() === "OFFLINE"
-                                   ? root.grey : root.accent
-                            radius: 3
+                            color: netBtn.offline ? "transparent" : root.accent
+                            border.width: netBtn.offline ? 1 : 0
+                            border.color: root.grey
                         }
-                    
+
                         Text {
-                            text: root.connectedName() === "OFFLINE"
-                                ? "OFFLINE" : "ONLINE"
-                            font.pixelSize: 9
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 140)
+                            elide: Text.ElideRight
+                            text: netBtn.offline ? "Offline" : root.connectedName()
                             color: root.white
-                            font.family: "monospace"
+                            font.family: Theme.ui
+                            font.pixelSize: 12
                         }
                     }
-                    color: (root.openPanel === "network" && root.openScreen === bar.modelData)
-                           ? "#17231c"
-                           : hover1.containsMouse ? root.surface : root.black
-                    border.color: root.border
-                    border.width: 1
-                    radius: 7
-                    Behavior on color { ColorAnimation { duration: 120 } }
+
                     MouseArea {
                         id: hover1
                         anchors.fill: parent
                         hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: root.togglePanel("network", bar.modelData)
                     }
                 }
 
-                // BATTERY (inverts at 15% or less)
+                // DATE
+
+                Rectangle {
+                    width: dateText.width + 20
+                    height: 28
+                    radius: 8
+                    color: (root.openPanel === "calendar" && root.openScreen === bar.modelData)
+                           ? root.selected
+                           : hover2.containsMouse ? root.surface : "transparent"
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
+                    Text {
+                        id: dateText
+                        anchors.centerIn: parent
+                        text: Qt.formatDate(root.now, "ddd d MMM")
+                        color: root.white
+                        font.family: Theme.ui
+                        font.pixelSize: 12
+                    }
+
+                    MouseArea {
+                        id: hover2
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.togglePanel("calendar", bar.modelData)
+                    }
+                }
+
+                // BATTERY (turns amber at 15% or less)
 
                 Rectangle {
                     id: battery
@@ -595,43 +686,36 @@ ShellRoot {
                         UPower.displayDevice.ready && UPower.onBattery &&
                         UPower.displayDevice.percentage <= 0.15
 
-                    width: 78
+                    width: batRow.width + 20
                     height: 28
-                    radius: 7
-                    color: low ? "#ff5d5d"
+                    radius: 8
+                    color: low ? root.warn
                          : (root.openPanel === "quick" && root.openScreen === bar.modelData)
-                           ? "#17231c"
-                           : batteryArea.containsMouse ? root.surface : root.black
-                    border.color: root.border
-                    border.width: 1
+                           ? root.selected
+                           : batteryArea.containsMouse ? root.surface : "transparent"
+                    Behavior on color { ColorAnimation { duration: 110 } }
 
                     MouseArea {
                         id: batteryArea
                         anchors.fill: parent
                         hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: root.togglePanel("quick", bar.modelData)
                     }
 
                     Row {
+                        id: batRow
                         anchors.centerIn: parent
-                        spacing: 6
-
-                        Text {
-                            text: "BAT"
-                            color: battery.low ? "#000000" : root.grey
-                            anchors.verticalCenter: parent.verticalCenter
-                            font.pixelSize: 9
-                            font.family: "monospace"
-                        }
+                        spacing: 7
 
                         Text {
                             text: UPower.displayDevice.ready
                                 ? Math.round(UPower.displayDevice.percentage * 100) + "%"
                                 : "--"
-                            color: battery.low ? "#000000" : root.white
+                            color: battery.low ? root.black : root.white
                             anchors.verticalCenter: parent.verticalCenter
-                            font.family: "monospace"
-                            font.pixelSize: 10
+                            font.family: Theme.mono
+                            font.pixelSize: 12
                         }
 
                         Rectangle {
@@ -639,7 +723,7 @@ ShellRoot {
                             height: 10
                             radius: 2
                             color: "transparent"
-                            border.color: battery.low ? "#000000" : root.grey
+                            border.color: battery.low ? root.black : root.grey
                             anchors.verticalCenter: parent.verticalCenter
 
                             Rectangle {
@@ -648,37 +732,10 @@ ShellRoot {
                                 height: 6
                                 width: UPower.displayDevice.ready
                                        ? 15 * UPower.displayDevice.percentage : 0
-                                color: battery.low ? "#000000"
+                                color: battery.low ? root.black
                                      : UPower.onBattery ? root.white : root.accent
                             }
                         }
-                    }
-                }
-
-                // CALENDAR BUTTON
-
-                Rectangle {
-                    width: 126
-                    height: 28
-                    color: (root.openPanel === "calendar" && root.openScreen === bar.modelData)
-                           ? "#17231c"
-                           : hover2.containsMouse ? root.surface : root.black
-                    border.color: root.border
-                    border.width: 1
-                    radius: 7
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                    Text {
-                        anchors.centerIn: parent
-                        text: Qt.formatDate(root.now, "ddd dd MMM yyyy")
-                        color: root.white
-                        font.family: "monospace"
-                        font.pixelSize: 10
-                    }
-                    MouseArea {
-                        id: hover2
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: root.togglePanel("calendar", bar.modelData)
                     }
                 }
             }
@@ -707,7 +764,7 @@ ShellRoot {
                     anchors.fill: parent
                     color: root.black
                     radius: 14
-                    border.color: Qt.alpha(root.accent, 0.35)
+                    border.color: root.border
                     border.width: 1
 
                     focus: true
@@ -728,19 +785,19 @@ ShellRoot {
                             height: 18
 
                             Text {
-                                text: "QUICK SETTINGS"
+                                text: "Quick settings"
                                 color: root.white
-                                font.family: "monospace"
+                                font.family: Theme.ui
                                 font.pixelSize: 13
                                 font.bold: true
                             }
 
                             Text {
                                 anchors.right: parent.right
-                                text: "BAT " + (UPower.displayDevice.ready
+                                text: "Battery " + (UPower.displayDevice.ready
                                       ? Math.round(UPower.displayDevice.percentage * 100) + "%" : "--")
                                 color: root.grey
-                                font.family: "monospace"
+                                font.family: Theme.ui
                                 font.pixelSize: 11
                             }
                         }
@@ -754,7 +811,7 @@ ShellRoot {
 
                         Slide {
                             width: parent.width
-                            label: "VOLUME"
+                            label: "Volume"
                             value: Pipewire.defaultAudioSink && Pipewire.defaultAudioSink.audio
                                    ? Pipewire.defaultAudioSink.audio.volume : 0
                             onMoved: v => root.setVolume(v)
@@ -762,7 +819,7 @@ ShellRoot {
 
                         Slide {
                             width: parent.width
-                            label: "BRIGHTNESS"
+                            label: "Brightness"
                             value: root.brightness / 100
                             onMoved: v => root.setBrightness(v)
                         }
@@ -774,9 +831,9 @@ ShellRoot {
 
                             Repeater {
                                 model: [
-                                    { label: "SLEEP",    command: "suspend",  confirm: false },
-                                    { label: "RESTART",  command: "reboot",   confirm: true },
-                                    { label: "SHUTDOWN", command: "poweroff", confirm: true }
+                                    { label: "Sleep",    command: "suspend",  confirm: false },
+                                    { label: "Restart",  command: "reboot",   confirm: true },
+                                    { label: "Shut down", command: "poweroff", confirm: true }
                                 ]
 
                                 Btn {
@@ -795,12 +852,6 @@ ShellRoot {
                                     }
                                 }
                             }
-                        }
-
-                        Btn {
-                            width: parent.width
-                            label: "CONTROL CENTER"
-                            onClicked: root.togglePanel("settings", bar.modelData)
                         }
                     }
                 }
@@ -832,7 +883,7 @@ ShellRoot {
                     anchors.fill: parent
                     color: root.black
                     radius: 14
-                    border.color: Qt.alpha(root.accent, 0.35)
+                    border.color: root.border
 
                     NumberAnimation {
                         id: calFade
@@ -858,9 +909,9 @@ ShellRoot {
                         spacing: 11
 
                         Text {
-                            text: "DATE / TIME"
+                            text: "Date and time"
                             color: root.grey
-                            font.family: "monospace"
+                            font.family: Theme.ui
                             font.pixelSize: 10
                         }
 
@@ -869,14 +920,14 @@ ShellRoot {
                             font.pixelSize: 24
                             font.bold: true
                             color: root.white
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
 
                         Text {
                             text: Qt.formatDate(root.now, "dd MMMM yyyy")
                             color: root.grey
                             font.pixelSize: 11
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
 
                         Rectangle {
@@ -903,7 +954,7 @@ ShellRoot {
                                     anchors.centerIn: parent
                                     text: "<"
                                     color: root.white
-                                    font.family: "monospace"
+                                    font.family: Theme.ui
                                     font.pixelSize: 10
                                 }
                                 MouseArea {
@@ -923,7 +974,7 @@ ShellRoot {
                                 font.pixelSize: 11
                                 font.bold: true
                                 color: root.white
-                                font.family: "monospace"
+                                font.family: Theme.ui
                             }
 
                             MouseArea {
@@ -946,7 +997,7 @@ ShellRoot {
                                     anchors.centerIn: parent
                                     text: ">"
                                     color: root.white
-                                    font.family: "monospace"
+                                    font.family: Theme.ui
                                     font.pixelSize: 10
                                 }
                                 MouseArea {
@@ -976,7 +1027,7 @@ ShellRoot {
                                     font.pixelSize: 9
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
-                                    font.family: "monospace"
+                                    font.family: Theme.ui
                                 }
                             }
                         }
@@ -1015,9 +1066,9 @@ ShellRoot {
                                     Text {
                                         anchors.centerIn: parent
                                         text: cell.day
-                                        color: cell.today ? "#000000" : "#aaaaaa"
+                                        color: cell.today ? root.textOnAccent : root.grey
                                         font.bold: cell.today
-                                        font.family: "monospace"
+                                        font.family: Theme.ui
                                         font.pixelSize: 10
                                     }
                                 }
@@ -1031,10 +1082,10 @@ ShellRoot {
                         }
 
                         Text {
-                            text: "PALPASA × LOKI / CALENDAR"
-                            color: "#555555"
+                            text: "Calendar"
+                            color: Theme.dim
                             font.pixelSize: 9
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
                     }
                 }
@@ -1066,7 +1117,7 @@ ShellRoot {
                     anchors.fill: parent
                     color: root.black
                     radius: 14
-                    border.color: Qt.alpha(root.accent, 0.35)
+                    border.color: root.border
 
                     NumberAnimation {
                         id: netFade
@@ -1087,11 +1138,11 @@ ShellRoot {
                         spacing: 11
 
                         Text {
-                            text: "NETWORK MANAGER"
+                            text: "Network manager"
                             font.pixelSize: 13
                             font.bold: true
                             color: root.white
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
 
                         Rectangle {
@@ -1101,10 +1152,10 @@ ShellRoot {
                         }
 
                         Text {
-                            text: "CONNECTED NETWORK"
+                            text: "Connected network"
                             color: root.grey
                             font.pixelSize: 9
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
 
                         Rectangle {
@@ -1122,7 +1173,7 @@ ShellRoot {
                                 text: root.connectedName()
                                 font.pixelSize: 12
                                 color: root.white
-                                font.family: "monospace"
+                                font.family: Theme.ui
                             }
                         }
 
@@ -1134,9 +1185,9 @@ ShellRoot {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "WIRELESS RADIO"
+                                text: "Wireless radio"
                                 color: root.grey
-                                font.family: "monospace"
+                                font.family: Theme.ui
                                 font.pixelSize: 10
                             }
 
@@ -1154,8 +1205,8 @@ ShellRoot {
                                 Text {
                                     anchors.centerIn: parent
                                     text: Networking.wifiEnabled ? "ON" : "OFF"
-                                    color: Networking.wifiEnabled ? "#000000" : root.white
-                                    font.family: "monospace"
+                                    color: Networking.wifiEnabled ? root.textOnAccent : root.white
+                                    font.family: Theme.ui
                                     font.pixelSize: 10
                                     font.bold: Networking.wifiEnabled
                                 }
@@ -1175,10 +1226,10 @@ ShellRoot {
                         }
 
                         Text {
-                            text: "AVAILABLE NETWORKS  (■ SAVED)"
+                            text: "Available networks  (■ saved)"
                             color: root.grey
                             font.pixelSize: 9
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
 
                         ListView {
@@ -1209,7 +1260,7 @@ ShellRoot {
                                 visible: networkList.count === 0
                                 text: Networking.wifiEnabled ? "SCANNING..." : "RADIO IS OFF"
                                 color: root.grey
-                                font.family: "monospace"
+                                font.family: Theme.ui
                                 font.pixelSize: 10
                             }
 
@@ -1221,7 +1272,7 @@ ShellRoot {
                                 height: 38
 
                                 radius: 9
-                                color: modelData.connected ? "#132a1d"
+                                color: modelData.connected ? root.selected
                                      : rowArea.containsMouse ? root.surface : root.black
                                 border.color: modelData.connected ? root.accent : root.border
 
@@ -1239,7 +1290,7 @@ ShellRoot {
                                         text: netRow.modelData.known ? "■" : "□"
                                         color: netRow.modelData.known ? root.accent : root.grey
                                         font.pixelSize: 9
-                                        font.family: "monospace"
+                                        font.family: Theme.ui
                                     }
 
                                     Text {
@@ -1247,7 +1298,7 @@ ShellRoot {
                                         elide: Text.ElideRight
                                         text: netRow.modelData.name
                                         color: root.white
-                                        font.family: "monospace"
+                                        font.family: Theme.ui
                                         font.pixelSize: 10
                                     }
                                 }
@@ -1306,7 +1357,7 @@ ShellRoot {
                                 clip: true
 
                                 color: root.white
-                                font.family: "monospace"
+                                font.family: Theme.ui
                                 font.pixelSize: 11
                                 echoMode: TextInput.Password
                                 passwordCharacter: "*"
@@ -1319,9 +1370,9 @@ ShellRoot {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: passwordInput.text.length === 0
-                                    text: "PASSWORD..."
-                                    color: "#555555"
-                                    font.family: "monospace"
+                                    text: "Password…"
+                                    color: Theme.dim
+                                    font.family: Theme.ui
                                     font.pixelSize: 10
                                 }
                             }
@@ -1346,9 +1397,9 @@ ShellRoot {
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "CONNECT"
-                                    color: true ? "#000000" : root.white
-                                    font.family: "monospace"
+                                    text: "Connect"
+                                    color: true ? root.textOnAccent : root.white
+                                    font.family: Theme.ui
                                     font.pixelSize: 10
                                     font.bold: true
                                 }
@@ -1370,9 +1421,9 @@ ShellRoot {
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "CANCEL"
+                                    text: "Cancel"
                                     color: root.white
-                                    font.family: "monospace"
+                                    font.family: Theme.ui
                                     font.pixelSize: 10
                                 }
                                 MouseArea {
@@ -1389,10 +1440,10 @@ ShellRoot {
 
                         Text {
                             text: root.networkMessage
-                            color: "#aaaaaa"
+                            color: root.grey
                             font.pixelSize: 9
                             visible: root.networkMessage.length > 0
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
 
                         Rectangle {
@@ -1402,10 +1453,10 @@ ShellRoot {
                         }
 
                         Text {
-                            text: "PALPASA × LOKI / NETWORK"
-                            color: "#555555"
+                            text: "Network"
+                            color: Theme.dim
                             font.pixelSize: 9
-                            font.family: "monospace"
+                            font.family: Theme.ui
                         }
                     }
                 }

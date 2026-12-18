@@ -1,6 +1,6 @@
 import QtQuick
 
-// A labelled bar. Click or drag to set it, or set interactive: false to only display a value.
+// A labelled bar. Controls (interactive) are red with a handle; read-only meters are grey.
 Item {
     id: slide
 
@@ -9,33 +9,55 @@ Item {
     property bool interactive: true
     signal moved(real value)
 
+    readonly property real clamped: Math.max(0, Math.min(1, value))
+
     width: 200
-    height: 36
+    height: 40
 
     Text {
-        text: slide.label + "  " + Math.round(slide.value * 100) + "%"
-        color: "#728078"
-        font.family: "monospace"
-        font.pixelSize: 11
+        text: slide.label
+        color: Theme.grey
+        font.family: Theme.ui
+        font.pixelSize: 13
+    }
+
+    Text {
+        anchors.right: parent.right
+        text: Math.round(slide.clamped * 100) + "%"
+        color: Theme.paper
+        font.family: Theme.mono
+        font.pixelSize: 12
     }
 
     Rectangle {
-        y: 20
+        id: track
+        y: 26
         width: parent.width
-        height: 14
-        radius: 7
-        color: "#111512"
+        height: 6
+        radius: 3
+        color: Theme.line
 
         Rectangle {
-            width: parent.width * Math.max(0, Math.min(1, slide.value))
+            width: track.width * slide.clamped
             height: parent.height
-            radius: 7
-            color: "#3dff8b"
+            radius: 3
+            color: slide.interactive ? Theme.red : Theme.grey
+        }
+
+        Rectangle {
+            visible: slide.interactive
+            width: 16
+            height: 16
+            radius: 8
+            y: -5
+            x: Math.max(0, Math.min(track.width - width, track.width * slide.clamped - width / 2))
+            color: Theme.paper
         }
 
         MouseArea {
-            anchors.fill: parent
+            anchors { fill: parent; topMargin: -9; bottomMargin: -9 }
             enabled: slide.interactive
+            cursorShape: Qt.PointingHandCursor
             onPressed: mouse => slide.moved(Math.max(0, Math.min(1, mouse.x / width)))
             onPositionChanged: mouse => slide.moved(Math.max(0, Math.min(1, mouse.x / width)))
         }

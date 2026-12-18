@@ -9,32 +9,32 @@ Item {
     signal clicked()
 
     width: 176
-    height: 38
+    height: 40
 
     Rectangle {
         anchors.fill: parent
         radius: 8
-        color: item.active ? "#132a1d" : area.containsMouse ? "#111512" : "transparent"
-        Behavior on color { ColorAnimation { duration: 120 } }
+        color: item.active ? Theme.surface : area.containsMouse ? Theme.surface : "transparent"
     }
 
     Rectangle {
         visible: item.active
         x: 0
-        y: 9
+        y: 11
         width: 3
-        height: 20
+        height: 18
         radius: 2
-        color: "#3dff8b"
+        color: Theme.red
     }
 
     Text {
-        x: 16
+        x: 18
         anchors.verticalCenter: parent.verticalCenter
         text: item.label
-        color: item.active ? "#3dff8b" : "#e8eee9"
-        font.family: "monospace"
-        font.pixelSize: 12
+        color: item.active ? Theme.paper : Theme.grey
+        font.family: Theme.ui
+        font.pixelSize: 14
+        font.weight: item.active ? Font.DemiBold : Font.Normal
     }
 
     MouseArea {

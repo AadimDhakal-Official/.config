@@ -20,14 +20,14 @@ Grid {
 
     Btn {
         width: toggles.buttonWidth
-        label: "WI-FI"
+        label: "Wi-Fi"
         active: Networking.wifiEnabled
         onClicked: Networking.wifiEnabled = !Networking.wifiEnabled
     }
 
     Btn {
         width: toggles.buttonWidth
-        label: "BLUETOOTH"
+        label: "Bluetooth"
         active: toggles.bluetoothOn
         onClicked: if (Bluetooth.defaultAdapter)
             Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled
@@ -35,7 +35,7 @@ Grid {
 
     Btn {
         width: toggles.buttonWidth
-        label: "DO NOT DISTURB"
+        label: "Do not disturb"
         active: toggles.dnd
         glow: toggles.dnd
         onClicked: Quickshell.execDetached(["swaync-client", "-d", "-sw"])
@@ -43,7 +43,7 @@ Grid {
 
     Btn {
         width: toggles.buttonWidth
-        label: "MUTE"
+        label: "Mute"
         active: toggles.muted
         onClicked: if (toggles.sink && toggles.sink.audio)
             toggles.sink.audio.muted = !toggles.sink.audio.muted
