@@ -267,6 +267,9 @@ local mainMod = "SUPER" -- Sets "Windows" key as main modifier
 -- LOCK SCREEN
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("hyprlock"))
 
+-- Text Editor
+hl.bind(mainMod .. " + C", hl.dsp.exec_cmd("code"))
+
 -- BROWSER
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(browser))
 

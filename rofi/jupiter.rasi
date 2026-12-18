@@ -1,9 +1,21 @@
+/**
+ * Jupiter - Light Green
+ * Soft mint launcher theme for Rofi.
+ * Tweak the palette below and everything else follows.
+ */
 
 * {
-    bg: #080808;
-    fg: #eeeeee;
-    muted: #777777;
-    border: #292929;
+    /* palette */
+    bg:           #f2f9ef;
+    bg-alt:       #e3f1de;
+    bg-select:    #b9e5b3;
+    fg:           #17301f;
+    muted:        #6f8f77;
+    line:         #c3deba;
+    accent:       #3fa65a;
+    accent-light: #8fd68a;
+    accent-dark:  #1f7a3a;
+    urgent:       #d65a5a;
 
     background-color: transparent;
     text-color: @fg;
@@ -12,45 +24,72 @@
 }
 
 window {
+    location: center;
+    anchor: center;
     width: 620px;
-    border: 1px;
-    border-color: @border;
-    border-radius: 0px;
+    padding: 20px;
+
+    border: 2px;
+    border-color: @accent-light;
+    border-radius: 16px;
 
     background-color: @bg;
-    padding: 20px;
 }
 
 mainbox {
-    background-color: @bg;
-    spacing: 16px;
-    children: [ inputbar, listview ];
+    background-color: transparent;
+    spacing: 14px;
+    children: [ inputbar, message, listview ];
 }
+
+/* ---------- search bar ---------- */
 
 inputbar {
-    background-color: #101010;
+    background-color: @bg-alt;
     border: 1px;
-    border-color: @border;
-    padding: 12px;
+    border-color: @line;
+    border-radius: 10px;
+    padding: 12px 14px;
     spacing: 10px;
-
-    children: [ prompt, entry ];
+    children: [ textbox-prompt-icon, entry, counter ];
 }
 
-prompt {
-    text-color: @muted;
-    background-color: transparent;
+textbox-prompt-icon {
+    expand: false;
+    str: "";
+    text-color: @accent;
+    vertical-align: 0.5;
 }
 
 entry {
+    expand: true;
     text-color: @fg;
-    placeholder: "SEARCH APPLICATIONS...";
+    placeholder: "Search applications...";
     placeholder-color: @muted;
-    background-color: transparent;
+    vertical-align: 0.5;
 }
 
+counter {
+    expand: false;
+    orientation: horizontal;
+    spacing: 2px;
+    children: [ num-filtered-rows, textbox-sep, num-rows ];
+}
+
+num-filtered-rows, num-rows, textbox-sep {
+    expand: false;
+    text-color: @muted;
+    vertical-align: 0.5;
+}
+
+textbox-sep {
+    str: "/";
+}
+
+/* ---------- results ---------- */
+
 listview {
-    background-color: @bg;
+    background-color: transparent;
     columns: 1;
     lines: 6;
     spacing: 4px;
@@ -59,30 +98,70 @@ listview {
 }
 
 element {
-    padding: 10px;
+    padding: 10px 12px;
+    spacing: 12px;
+    border: 1px;
+    border-color: transparent;
+    border-radius: 10px;
     background-color: transparent;
     text-color: @fg;
-    spacing: 12px;
 }
 
-element selected {
-    background-color: @fg;
+element normal.normal,
+element alternate.normal {
+    background-color: transparent;
+    text-color: @fg;
+}
+
+element selected.normal {
+    background-color: @bg-select;
+    border-color: @accent-light;
+    text-color: @fg;
+}
+
+element normal.active,
+element alternate.active {
+    text-color: @accent-dark;
+}
+
+element selected.active {
+    background-color: @accent;
+    text-color: @bg;
+}
+
+element normal.urgent,
+element alternate.urgent {
+    text-color: @urgent;
+}
+
+element selected.urgent {
+    background-color: @urgent;
     text-color: @bg;
 }
 
 element-text {
     background-color: transparent;
     text-color: inherit;
+    highlight: bold #1f7a3a;
     vertical-align: 0.5;
 }
 
 element-icon {
-    size: 20px;
+    size: 24px;
     background-color: transparent;
 }
 
+/* ---------- messages / errors ---------- */
+
 message {
-    background-color: transparent;
-    text-color: @muted;
+    background-color: @bg-alt;
+    border: 1px;
+    border-color: @line;
+    border-radius: 10px;
     padding: 10px;
+}
+
+textbox {
+    text-color: @muted;
+    background-color: transparent;
 }

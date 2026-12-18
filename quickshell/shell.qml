@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Networking
@@ -22,7 +23,7 @@ ShellRoot {
     property int calendarMonth: new Date().getMonth()
     property int calendarYear: new Date().getFullYear()
 
-    // Which dropdown is open ("", "network", "calendar", "power", "settings") and on which monitor
+    // Which dropdown is open ("", "network", "calendar", "quick", "settings") and on which monitor
     property string openPanel: ""
     property var openScreen: null
     property string confirmAction: ""     // power button waiting for a second click
@@ -44,7 +45,158 @@ ShellRoot {
     // needed so the volume of the default output can be read and changed
     PwObjectTracker { objects: [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource] }
 
-    property string settingsPage: "SOUND"
+    property string settingsPage: "HOME"
+
+    // brightness, cpu and memory, refreshed while the quick settings or control center is open
+    property int brightness: 50
+    property int cpuUsage: 0
+    property int ramUsage: 0
+    property int diskUsage: 0
+    property string uptimeText: "--"
+    property int statLine: 0
+
+    Timer {
+        interval: 3000
+        repeat: true
+        triggeredOnStart: true
+        running: root.openPanel === "quick" ||
+                 (root.openPanel === "settings" &&
+                  (root.settingsPage === "HOME" || root.settingsPage === "DISPLAY"))
+        onTriggered: {
+            if (!statsProc.running) statsProc.running = true
+            if (!brightProc.running) brightProc.running = true
+        }
+    }
+
+    Process {
+        id: statsProc
+        command: ["sh", "-c", "top -bn2 -d0.5 | grep '^%Cpu' | tail -1 | sed -E 's/.*[ ,]([0-9.,]+) id.*/\\1/' | awk '{print int(100-$1)}'; free | awk '/Mem:/ {print int($3/$2*100)}'; df / | awk 'NR==2 {print int($5)}'; uptime -p | sed 's/^up //'"]
+        onRunningChanged: if (running) root.statLine = 0
+        stdout: SplitParser {
+            onRead: line => {
+                if (root.statLine === 3) {
+                    root.uptimeText = line.trim()
+                    root.statLine += 1
+                    return
+                }
+                var v = parseInt(line)
+                if (isNaN(v)) return
+                if (root.statLine === 0) root.cpuUsage = v
+                else if (root.statLine === 1) root.ramUsage = v
+                else root.diskUsage = v
+                root.statLine += 1
+            }
+        }
+    }
+
+    Process {
+        id: brightProc
+        command: ["brightnessctl", "-m"]
+        stdout: SplitParser {
+            onRead: line => {
+                var v = parseInt(line.split(",")[3])
+                if (!isNaN(v)) root.brightness = v
+            }
+        }
+    }
+
+    // changes are sent once you stop dragging
+    property int pendingBrightness: 50
+    Timer {
+        id: brightTimer
+        interval: 120
+        onTriggered: Quickshell.execDetached(["brightnessctl", "set", root.pendingBrightness + "%"])
+    }
+
+    function setBrightness(value) {
+        var pct = Math.max(1, Math.round(value * 100))   // never fully black
+        root.brightness = pct
+        root.pendingBrightness = pct
+        brightTimer.restart()
+    }
+
+    function setVolume(value) {
+        var sink = Pipewire.defaultAudioSink
+        if (sink && sink.audio)
+            sink.audio.volume = value
+    }
+
+    // clipboard history (needs cliphist and wl-clipboard)
+    Process { command: ["wl-paste", "--type", "text", "--watch", "cliphist", "store"]; running: true }
+    Process { command: ["wl-paste", "--type", "image", "--watch", "cliphist", "store"]; running: true }
+
+    property var clipItems: []
+
+    Process {
+        command: ["sh", "-c", "cliphist list | head -n 14"]
+        running: root.openPanel === "settings" && root.settingsPage === "CLIPBOARD"
+        onRunningChanged: if (running) root.clipItems = []
+        stdout: SplitParser {
+            onRead: line => {
+                var t = line.indexOf("\t")
+                if (t < 0) return
+                root.clipItems = root.clipItems.concat([{ id: line.substring(0, t), text: line.substring(t + 1) }])
+            }
+        }
+    }
+
+    // lets a keybind open the control center:  qs ipc call controlcenter toggle
+    IpcHandler {
+        target: "controlcenter"
+        function toggle(): void { root.togglePanel("settings", Quickshell.screens[0]) }
+    }
+
+    // terminal used to run updates (needs "-e"; kitty, alacritty and foot all work)
+    property string terminal: "kitty"
+
+    // number of waiting updates, checked each time the UPDATE page opens
+    property string pacmanUpdates: "..."
+    property string aurUpdates: "..."
+    property int updateLine: 0
+
+    Process {
+        command: ["sh", "-c", "checkupdates 2>/dev/null | wc -l; yay -Qua 2>/dev/null | wc -l"]
+        running: root.openPanel === "settings" && root.settingsPage === "UPDATE"
+        onRunningChanged: if (running) { root.updateLine = 0; root.pacmanUpdates = "..."; root.aurUpdates = "..." }
+        stdout: SplitParser {
+            onRead: line => {
+                if (root.updateLine === 0) root.pacmanUpdates = line.trim()
+                else root.aurUpdates = line.trim()
+                root.updateLine += 1
+            }
+        }
+    }
+
+    // saves into ~/Pictures/Screenshots, copies to the clipboard and shows a notification
+    function takeScreenshot(area) {
+        root.openPanel = ""
+        var grab = area ? 'r=$(slurp) || exit 0; grim -g "$r" "$f"' : 'grim "$f"'
+        Quickshell.execDetached(["sh", "-c",
+            'd="$HOME/Pictures/Screenshots"; mkdir -p "$d"; ' +
+            'f="$d/screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"; sleep 0.5; ' +
+            grab + ' && { command -v wl-copy >/dev/null && wl-copy < "$f"; ' +
+            'notify-send "Screenshot saved" "$f"; }'])
+    }
+
+    function runUpdate(command) {
+        root.openPanel = ""
+        Quickshell.execDetached([root.terminal, "-e", "bash", "-c",
+            command + "; echo; read -p 'Finished. Press Enter to close.' _"])
+    }
+
+    // live Do Not Disturb state from swaync
+    property bool dnd: false
+
+    Process {
+        command: ["swaync-client", "--subscribe"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                try { root.dnd = JSON.parse(line).dnd === true }
+                catch (e) {}
+            }
+        }
+    }
 
 
     function changeVolume(amount) {
@@ -447,7 +599,7 @@ ShellRoot {
                     height: 28
                     radius: 7
                     color: low ? "#ff5d5d"
-                         : (root.openPanel === "power" && root.openScreen === bar.modelData)
+                         : (root.openPanel === "quick" && root.openScreen === bar.modelData)
                            ? "#17231c"
                            : batteryArea.containsMouse ? root.surface : root.black
                     border.color: root.border
@@ -457,7 +609,7 @@ ShellRoot {
                         id: batteryArea
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: root.togglePanel("power", bar.modelData)
+                        onClicked: root.togglePanel("quick", bar.modelData)
                     }
 
                     Row {
@@ -531,22 +683,22 @@ ShellRoot {
                 }
             }
 
-            // POWER DROPDOWN
+            // QUICK SETTINGS DROPDOWN (battery button)
 
             PopupWindow {
-                id: powerPopup
+                id: quickPopup
 
                 anchor.window: bar
-                anchor.rect.x: bar.width - powerPopup.implicitWidth
+                anchor.rect.x: bar.width - quickPopup.implicitWidth
                 anchor.rect.y: bar.height + 8
 
-                implicitWidth: 220
-                implicitHeight: powerColumn.implicitHeight + 28
+                implicitWidth: 300
+                implicitHeight: quickColumn.implicitHeight + 28
 
-                visible: root.openPanel === "power" &&
+                visible: root.openPanel === "quick" &&
                          root.openScreen === bar.modelData
                 onVisibleChanged: {
-                    if (!visible) root.dismissed("power", bar.modelData)
+                    if (!visible) root.dismissed("quick", bar.modelData)
                 }
                 color: "transparent"
                 grabFocus: true
@@ -562,77 +714,93 @@ ShellRoot {
                     Keys.onEscapePressed: root.openPanel = ""
 
                     Column {
-                        id: powerColumn
+                        id: quickColumn
                         anchors {
                             top: parent.top
                             left: parent.left
                             right: parent.right
                             margins: 14
                         }
-                        spacing: 8
+                        spacing: 10
 
-                        Text {
-                            text: "POWER"
-                            color: root.white
-                            font.family: "monospace"
-                            font.pixelSize: 13
-                            font.bold: true
+                        Item {
+                            width: parent.width
+                            height: 18
+
+                            Text {
+                                text: "QUICK SETTINGS"
+                                color: root.white
+                                font.family: "monospace"
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+
+                            Text {
+                                anchors.right: parent.right
+                                text: "BAT " + (UPower.displayDevice.ready
+                                      ? Math.round(UPower.displayDevice.percentage * 100) + "%" : "--")
+                                color: root.grey
+                                font.family: "monospace"
+                                font.pixelSize: 11
+                            }
                         }
 
                         Rectangle { width: parent.width; height: 1; color: root.border }
 
-                        Repeater {
-                            model: [
-                                { label: "SETTINGS", command: "settings", confirm: false },
-                                { label: "SLEEP",    command: "suspend",  confirm: false },
-                                { label: "RESTART",  command: "reboot",   confirm: true },
-                                { label: "SHUTDOWN", command: "poweroff", confirm: true }
-                            ]
+                        QuickToggles {
+                            dnd: root.dnd
+                            buttonWidth: 132
+                        }
 
-                            Rectangle {
-                                id: powerButton
-                                required property var modelData
+                        Slide {
+                            width: parent.width
+                            label: "VOLUME"
+                            value: Pipewire.defaultAudioSink && Pipewire.defaultAudioSink.audio
+                                   ? Pipewire.defaultAudioSink.audio.volume : 0
+                            onMoved: v => root.setVolume(v)
+                        }
 
-                                readonly property bool waiting:
-                                    root.confirmAction === modelData.command
+                        Slide {
+                            width: parent.width
+                            label: "BRIGHTNESS"
+                            value: root.brightness / 100
+                            onMoved: v => root.setBrightness(v)
+                        }
 
-                                width: powerColumn.width
-                                height: 32
-                                radius: 7
-                                color: waiting ? root.accent
-                                     : powerArea.containsMouse ? root.surface : root.black
-                                border.color: root.border
-                                border.width: 1
-                                Behavior on color { ColorAnimation { duration: 120 } }
+                        Rectangle { width: parent.width; height: 1; color: root.border }
 
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: powerButton.waiting ? "CLICK TO CONFIRM"
-                                                              : powerButton.modelData.label
-                                    color: powerButton.waiting ? "#000000" : root.white
-                                    font.family: "monospace"
-                                    font.pixelSize: 10
-                                }
+                        Row {
+                            spacing: 7
 
-                                MouseArea {
-                                    id: powerArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
+                            Repeater {
+                                model: [
+                                    { label: "SLEEP",    command: "suspend",  confirm: false },
+                                    { label: "RESTART",  command: "reboot",   confirm: true },
+                                    { label: "SHUTDOWN", command: "poweroff", confirm: true }
+                                ]
+
+                                Btn {
+                                    required property var modelData
+                                    width: 86
+                                    active: root.confirmAction === modelData.command
+                                    label: active ? "SURE?" : modelData.label
                                     onClicked: {
-                                        if (powerButton.modelData.confirm && !powerButton.waiting) {
-                                            root.confirmAction = powerButton.modelData.command
-                                            return
-                                        }
-                                        if (powerButton.modelData.command === "settings") {
-                                            root.togglePanel("settings", bar.modelData)
+                                        if (modelData.confirm && !active) {
+                                            root.confirmAction = modelData.command
                                             return
                                         }
                                         root.openPanel = ""
                                         root.confirmAction = ""
-                                        Quickshell.execDetached(["systemctl", powerButton.modelData.command])
+                                        Quickshell.execDetached(["systemctl", modelData.command])
                                     }
                                 }
                             }
+                        }
+
+                        Btn {
+                            width: parent.width
+                            label: "CONTROL CENTER"
+                            onClicked: root.togglePanel("settings", bar.modelData)
                         }
                     }
                 }
@@ -1245,296 +1413,15 @@ ShellRoot {
         }
     }
 
-    // ---------- SETTINGS WINDOW (centre of the screen) ----------
+    // ---------- CONTROL CENTER (ControlCenter.qml) ----------
 
     Variants {
         model: Quickshell.screens
 
-        PanelWindow {
-            id: settingsWindow
-
+        ControlCenter {
             required property var modelData
             screen: modelData
-
-            anchors { top: true; bottom: true; left: true; right: true }
-            exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-            visible: root.openPanel === "settings" && root.openScreen === modelData
-            color: "#99000000"
-
-            // click outside the box to close
-            MouseArea {
-                anchors.fill: parent
-                onClicked: root.openPanel = ""
-            }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: 760
-                height: 500
-                radius: 16
-                color: root.black
-                border.color: Qt.alpha(root.accent, 0.35)
-                border.width: 1
-
-                focus: true
-                Keys.onEscapePressed: root.openPanel = ""
-
-                MouseArea { anchors.fill: parent }   // stops clicks closing the window
-
-                // SIDEBAR
-                Column {
-                    id: sidebar
-                    x: 20
-                    y: 20
-                    spacing: 8
-
-                    Text {
-                        text: "SETTINGS"
-                        color: root.accent
-                        font.family: "monospace"
-                        font.pixelSize: 18
-                        font.bold: true
-                        bottomPadding: 12
-                    }
-
-                    Repeater {
-                        model: ["SOUND", "DISPLAY", "WI-FI", "BLUETOOTH", "NOTIFICATIONS", "SYSTEM"]
-
-                        Btn {
-                            required property string modelData
-                            width: 160
-                            label: modelData
-                            active: root.settingsPage === modelData
-                            onClicked: {
-                                root.settingsPage = modelData
-                                root.confirmAction = ""
-                            }
-                        }
-                    }
-                }
-
-                Rectangle { x: 200; y: 20; width: 1; height: parent.height - 40; color: root.border }
-
-                Btn {
-                    anchors { top: parent.top; right: parent.right; margins: 20 }
-                    width: 34
-                    label: "X"
-                    onClicked: root.openPanel = ""
-                }
-
-                Text {
-                    x: 224
-                    y: 26
-                    text: root.settingsPage
-                    color: root.white
-                    font.family: "monospace"
-                    font.pixelSize: 16
-                    font.bold: true
-                }
-
-                Item {
-                    x: 224
-                    y: 76
-                    width: parent.width - 244
-                    height: parent.height - 96
-
-                    // SOUND
-                    Column {
-                        id: soundPage
-                        visible: root.settingsPage === "SOUND"
-                        width: parent.width
-                        spacing: 14
-
-                        readonly property var sink: Pipewire.defaultAudioSink
-                        readonly property var mic: Pipewire.defaultAudioSource
-                        readonly property real level: sink && sink.audio ? sink.audio.volume : 0
-
-                        SettingsLabel { text: "OUTPUT VOLUME  " + Math.round(soundPage.level * 100) + "%" }
-
-                        // click or drag to set the volume
-                        Rectangle {
-                            width: parent.width
-                            height: 18
-                            radius: 9
-                            color: root.surface
-
-                            Rectangle {
-                                width: parent.width * Math.min(1, soundPage.level)
-                                height: parent.height
-                                radius: 9
-                                color: root.accent
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                function set(x) {
-                                    if (soundPage.sink && soundPage.sink.audio)
-                                        soundPage.sink.audio.volume = Math.max(0, Math.min(1, x / width))
-                                }
-                                onPressed: mouse => set(mouse.x)
-                                onPositionChanged: mouse => set(mouse.x)
-                            }
-                        }
-
-                        Row {
-                            spacing: 8
-                            Btn { label: "-"; width: 50; onClicked: root.changeVolume(-0.05) }
-                            Btn { label: "+"; width: 50; onClicked: root.changeVolume(0.05) }
-                            Btn {
-                                label: "MUTE OUTPUT"
-                                active: !!(soundPage.sink && soundPage.sink.audio && soundPage.sink.audio.muted)
-                                onClicked: if (soundPage.sink && soundPage.sink.audio)
-                                    soundPage.sink.audio.muted = !soundPage.sink.audio.muted
-                            }
-                            Btn {
-                                label: "MUTE MIC"
-                                active: !!(soundPage.mic && soundPage.mic.audio && soundPage.mic.audio.muted)
-                                onClicked: if (soundPage.mic && soundPage.mic.audio)
-                                    soundPage.mic.audio.muted = !soundPage.mic.audio.muted
-                            }
-                        }
-                    }
-
-                    // DISPLAY
-                    Column {
-                        visible: root.settingsPage === "DISPLAY"
-                        spacing: 14
-
-                        SettingsLabel { text: "BRIGHTNESS" }
-
-                        Row {
-                            spacing: 8
-                            Repeater {
-                                model: ["5%-", "25%", "50%", "75%", "100%", "5%+"]
-                                Btn {
-                                    required property string modelData
-                                    width: 70
-                                    label: modelData === "5%-" ? "-" : modelData === "5%+" ? "+" : modelData
-                                    onClicked: Quickshell.execDetached(["brightnessctl", "set", modelData])
-                                }
-                            }
-                        }
-                    }
-
-                    // WI-FI
-                    Column {
-                        visible: root.settingsPage === "WI-FI"
-                        spacing: 14
-
-                        SettingsLabel { text: "CONNECTED TO  " + root.connectedName() }
-
-                        Btn {
-                            label: Networking.wifiEnabled ? "WI-FI ON" : "WI-FI OFF"
-                            active: Networking.wifiEnabled
-                            onClicked: Networking.wifiEnabled = !Networking.wifiEnabled
-                        }
-
-                        Btn {
-                            width: 200
-                            label: "CHOOSE NETWORK"
-                            onClicked: root.togglePanel("network", settingsWindow.modelData)
-                        }
-                    }
-
-                    // BLUETOOTH
-                    Column {
-                        visible: root.settingsPage === "BLUETOOTH"
-                        width: parent.width
-                        spacing: 14
-
-                        Btn {
-                            readonly property bool on:
-                                !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled)
-                            label: on ? "BLUETOOTH ON" : "BLUETOOTH OFF"
-                            active: on
-                            onClicked: if (Bluetooth.defaultAdapter)
-                                Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled
-                        }
-
-                        SettingsLabel { text: "DEVICES  (click to connect or disconnect)" }
-
-                        ListView {
-                            width: parent.width
-                            height: 290
-                            clip: true
-                            spacing: 6
-                            boundsBehavior: Flickable.StopAtBounds
-                            model: Bluetooth.devices
-
-                            delegate: Btn {
-                                required property var modelData
-                                width: ListView.view.width
-                                label: modelData.name + (modelData.connected ? "  (CONNECTED)" : "")
-                                active: modelData.connected
-                                onClicked: modelData.connected ? modelData.disconnect()
-                                                               : modelData.connect()
-                            }
-                        }
-                    }
-
-                    // NOTIFICATIONS
-                    Column {
-                        visible: root.settingsPage === "NOTIFICATIONS"
-                        spacing: 14
-
-                        Btn {
-                            width: 200
-                            label: "DO NOT DISTURB"
-                            onClicked: Quickshell.execDetached(["swaync-client", "-d", "-sw"])
-                        }
-                        Btn {
-                            width: 200
-                            label: "CLEAR ALL"
-                            onClicked: Quickshell.execDetached(["swaync-client", "-C", "-sw"])
-                        }
-                        Btn {
-                            width: 200
-                            label: "OPEN PANEL"
-                            onClicked: {
-                                root.openPanel = ""
-                                Quickshell.execDetached(["swaync-client", "-t", "-sw"])
-                            }
-                        }
-                    }
-
-                    // SYSTEM
-                    Column {
-                        visible: root.settingsPage === "SYSTEM"
-                        spacing: 14
-
-                        SettingsLabel {
-                            text: "BATTERY  " + (UPower.displayDevice.ready
-                                  ? Math.round(UPower.displayDevice.percentage * 100) + "%" : "--")
-                        }
-
-                        Repeater {
-                            model: [
-                                { label: "SLEEP",    command: "suspend",  confirm: false },
-                                { label: "RESTART",  command: "reboot",   confirm: true },
-                                { label: "SHUTDOWN", command: "poweroff", confirm: true }
-                            ]
-
-                            Btn {
-                                required property var modelData
-                                width: 200
-                                active: root.confirmAction === modelData.command
-                                label: active ? "CLICK TO CONFIRM" : modelData.label
-                                onClicked: {
-                                    if (modelData.confirm && !active) {
-                                        root.confirmAction = modelData.command
-                                        return
-                                    }
-                                    root.openPanel = ""
-                                    root.confirmAction = ""
-                                    Quickshell.execDetached(["systemctl", modelData.command])
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            shell: root
         }
     }
 }
