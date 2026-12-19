@@ -371,6 +371,17 @@ ShellRoot {
         return "OFFLINE"
     }
 
+    function connectedBluetooth() {
+        var list = Bluetooth.devices.values
+
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].connected)
+                return list[i].name
+        }
+
+        return ""
+    }
+
     function needsPsk(net) {
         return net.security === WifiSecurityType.WpaPsk ||
                net.security === WifiSecurityType.Wpa2Psk ||
@@ -679,6 +690,86 @@ ShellRoot {
                     verticalCenter: parent.verticalCenter
                 }
                 spacing: 4
+
+                // VOLUME INDICATOR
+
+                Rectangle {
+                    id: volItem
+
+                    readonly property var audio: Pipewire.defaultAudioSink
+                                                 ? Pipewire.defaultAudioSink.audio : null
+                    readonly property bool muted: audio ? audio.muted : false
+
+                    width: volRow.width + 20
+                    height: 28
+                    radius: 8
+                    color: "transparent"
+
+                    Row {
+                        id: volRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "VOL"
+                            color: Theme.dim
+                            font.family: Theme.mono
+                            font.pixelSize: 9
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: !volItem.audio ? "--"
+                                : volItem.muted ? "Muted"
+                                : Math.round(volItem.audio.volume * 100) + "%"
+                            color: volItem.muted ? root.warn : root.white
+                            font.family: Theme.mono
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+
+                // BLUETOOTH INDICATOR (filled dot = a device is connected)
+
+                Rectangle {
+                    id: btItem
+
+                    readonly property bool on: !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled)
+                    readonly property string device: root.connectedBluetooth()
+
+                    width: btRow.width + 20
+                    height: 28
+                    radius: 8
+                    color: "transparent"
+
+                    Row {
+                        id: btRow
+                        anchors.centerIn: parent
+                        spacing: 8
+
+                        Rectangle {
+                            width: 7
+                            height: 7
+                            radius: 3.5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: btItem.device !== "" ? root.accent : "transparent"
+                            border.width: btItem.device !== "" ? 0 : 1
+                            border.color: root.grey
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 110)
+                            elide: Text.ElideRight
+                            text: !btItem.on ? "BT off"
+                                : btItem.device !== "" ? btItem.device : "BT on"
+                            color: btItem.on ? root.white : Theme.dim
+                            font.family: Theme.ui
+                            font.pixelSize: 12
+                        }
+                    }
+                }
 
                 // NETWORK
 
