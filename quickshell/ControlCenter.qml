@@ -1135,6 +1135,7 @@ PanelWindow {
 
             // PACKAGES
             PackagesPage {
+                shell: win.shell
                 visible: shell.settingsPage === "PACKAGES"
                 width: parent.width
                 height: parent.height

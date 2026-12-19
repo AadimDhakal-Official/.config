@@ -1,0 +1,7 @@
+/* ~/.config/rofi/config.rasi */
+
+configuration {
+    modes: "drun,run,window,filebrowser";
+}
+
+@theme "jupiter"

@@ -128,6 +128,87 @@ ShellRoot {
             sink.audio.volume = value
     }
 
+    // ---------- on-screen display (Osd.qml): pops up when volume, mic or brightness changes ----------
+
+    property string osdKind: ""           // "volume", "mic" or "brightness"
+    property real osdValue: 0             // 0 to 1 (volume can go above 1)
+    property bool osdMuted: false
+    property bool osdShown: false
+    property bool osdArmed: false         // the first changes at startup are not shown
+
+    Timer { interval: 2500; running: true; onTriggered: root.osdArmed = true }
+    Timer { id: osdHide; interval: 1600; onTriggered: root.osdShown = false }
+
+    function showOsd(kind, value, muted) {
+        if (!osdArmed)
+            return
+        osdKind = kind
+        osdValue = value
+        osdMuted = muted
+        osdShown = true
+        osdHide.restart()
+    }
+
+    function volumeOsd() {
+        var a = Pipewire.defaultAudioSink ? Pipewire.defaultAudioSink.audio : null
+        if (a) showOsd("volume", a.volume, a.muted)
+    }
+
+    function micOsd() {
+        var a = Pipewire.defaultAudioSource ? Pipewire.defaultAudioSource.audio : null
+        if (a) showOsd("mic", a.volume, a.muted)
+    }
+
+    Connections {
+        target: Pipewire.defaultAudioSink ? Pipewire.defaultAudioSink.audio : null
+        ignoreUnknownSignals: true
+        function onVolumeChanged() { root.volumeOsd() }
+        function onMutedChanged() { root.volumeOsd() }
+    }
+
+    Connections {
+        target: Pipewire.defaultAudioSource ? Pipewire.defaultAudioSource.audio : null
+        ignoreUnknownSignals: true
+        function onVolumeChanged() { root.micOsd() }
+        function onMutedChanged() { root.micOsd() }
+    }
+
+    // brightness has no change signal, so the backlight file is read a few times a second
+    property string backlightName: ""
+    property real backlightMax: 0
+    property real backlightLast: -1
+
+    Process {
+        command: ["sh", "-c", "ls /sys/class/backlight 2>/dev/null | head -n1"]
+        running: true
+        stdout: SplitParser { onRead: line => root.backlightName = line.trim() }
+    }
+
+    FileView {
+        path: root.backlightName !== "" ? "/sys/class/backlight/" + root.backlightName + "/max_brightness" : ""
+        onLoaded: root.backlightMax = parseInt(text())
+    }
+
+    FileView {
+        id: backlightFile
+        path: root.backlightName !== "" ? "/sys/class/backlight/" + root.backlightName + "/brightness" : ""
+        onLoaded: {
+            var v = parseInt(text())
+            if (isNaN(v) || root.backlightMax <= 0)
+                return
+            if (root.backlightLast >= 0 && v !== root.backlightLast)
+                root.showOsd("brightness", v / root.backlightMax, false)
+            root.backlightLast = v
+        }
+    }
+
+    Timer {
+        interval: 250
+        repeat: true
+        running: root.backlightName !== ""
+        onTriggered: backlightFile.reload()
+    }
+
     // clipboard history (needs cliphist and wl-clipboard)
     Process { command: ["wl-paste", "--type", "text", "--watch", "cliphist", "store"]; running: true }
     Process { command: ["wl-paste", "--type", "image", "--watch", "cliphist", "store"]; running: true }
@@ -1470,6 +1551,18 @@ ShellRoot {
         model: Quickshell.screens
 
         ControlCenter {
+            required property var modelData
+            screen: modelData
+            shell: root
+        }
+    }
+
+    // ---------- ON-SCREEN DISPLAY (Osd.qml) ----------
+
+    Variants {
+        model: Quickshell.screens
+
+        Osd {
             required property var modelData
             screen: modelData
             shell: root

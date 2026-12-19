@@ -30,7 +30,7 @@ hl.monitor({
 -- Set programs that you use
 local terminal    = "kitty"
 local fileManager = "dolphin"
-local menu = "rofi -show drun -theme ~/.config/rofi/jupiter.rasi"
+local menu = "rofi -show drun -theme ~/.config/rofi/config.rasi"
 local browser = "helium-browser"
 
 -------------------

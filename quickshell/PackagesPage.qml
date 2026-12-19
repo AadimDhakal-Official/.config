@@ -2,28 +2,76 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Install and remove pacman packages without a terminal.
-// Root access comes from pkexec, so a polkit agent must be running (hyprpolkitagent or polkit-gnome).
+// Pick any number of packages to install or remove, then press Apply.
+// Apply opens your terminal (shell.terminal, same as the Updates page) with one pacman command,
+// so sudo asks for your password there. The control center closes while the terminal is open.
 Item {
     id: page
 
+    property var shell
+
     property string mode: "search"        // "search" or "installed"
-    property bool busy: false             // an install or remove is running
-    property string message: ""           // result of the last install/remove
+    property bool busy: false             // the terminal is open
+    property string message: ""           // result of the last Apply
     property bool messageBad: false
-    property string info: ""              // search status ("12 found")
-    property string confirmName: ""       // remove button waiting for a second click
-    property string lastError: ""
-    property string currentName: ""
-    property string currentVerb: ""
+    property string info: ""              // search status ("12 packages")
     property bool searchAgain: false
     property bool skipDesc: false
     property bool capped: false
     property var installedAll: []
 
+    // what is waiting to be applied: { "neovim": "install", "htop": "remove" }
+    property var queue: ({})
+    property int installCount: 0
+    property int removeCount: 0
+    readonly property int queued: installCount + removeCount
+
+    property var appliedInstall: []
+    property var appliedRemove: []
+    property var installedNow: []
+
     readonly property int maxResults: 40
 
     ListModel { id: results }
+
+    // ---------- the queue ----------
+
+    function setQueue(q) {
+        var i = 0
+        var r = 0
+        for (var k in q) {
+            if (q[k] === "install") i++
+            else r++
+        }
+        queue = q
+        installCount = i
+        removeCount = r
+    }
+
+    function toggle(name, installed) {
+        if (!/^[A-Za-z0-9@._+-]+$/.test(name))
+            return
+        var q = Object.assign({}, queue)
+        if (q[name] !== undefined)
+            delete q[name]
+        else
+            q[name] = installed ? "remove" : "install"
+        setQueue(q)
+        message = ""
+    }
+
+    function summary() {
+        var parts = []
+        if (installCount > 0) parts.push(installCount + " to install")
+        if (removeCount > 0) parts.push(removeCount + " to remove")
+        return parts.join(", ")
+    }
+
+    function queueNames() {
+        var names = []
+        for (var k in queue) names.push(k)
+        return names.join(", ")
+    }
 
     // ---------- search ----------
 
@@ -37,7 +85,6 @@ Item {
     }
 
     function runSearch() {
-        confirmName = ""
         if (mode !== "search")
             return
         if (searchProc.running) {
@@ -144,10 +191,7 @@ Item {
     }
 
     function setMode(m) {
-        if (busy)
-            return
         mode = m
-        confirmName = ""
         message = ""
         searchInput.text = ""
         results.clear()
@@ -156,75 +200,87 @@ Item {
             loadInstalled()
     }
 
-    // ---------- install / remove ----------
-
-    function act(verb, name) {
-        if (busy)
-            return
-        busy = true
-        confirmName = ""
-        lastError = ""
-        currentName = name
-        currentVerb = verb
-        messageBad = false
-        message = (verb === "install" ? "Installing " : "Removing ") + name + "...  approve it in the password prompt"
-
-        actionProc.command = verb === "install"
-            ? ["pkexec", "pacman", "-S", "--noconfirm", "--needed", name]
-            : ["pkexec", "pacman", "-Rs", "--noconfirm", name]
-        actionProc.running = true
-    }
-
-    function noteLine(line) {
-        var t = line.trim()
-        if (t.length === 0)
-            return
-        if (t.indexOf("error") >= 0 || t.indexOf("Error") >= 0 || t.indexOf("failed") >= 0)
-            lastError = t
-    }
-
-    function actionDone(code) {
-        busy = false
-        var done = currentVerb === "install" ? "Installed " : "Removed "
-
-        if (code === 0) {
-            messageBad = false
-            message = done + currentName
-        } else if (code === 126) {
-            messageBad = true
-            message = "Cancelled, nothing was changed"
-        } else if (code === 127) {
-            messageBad = true
-            message = "Could not ask for your password. Is a polkit agent running?"
-        } else {
-            messageBad = true
-            var hint = (lastError.indexOf("404") >= 0 || lastError.indexOf("retrieving") >= 0)
-                ? "  The package list is out of date: run a full update on the Updates page first."
-                : ""
-            message = "Failed: " + (lastError !== "" ? lastError : "pacman exited with code " + code) + hint
-        }
-
+    function refresh() {
         if (mode === "installed")
             loadInstalled()
         else
             runSearch()
     }
 
+    // ---------- apply: one terminal, one pacman command per kind ----------
+
+    function apply() {
+        if (busy || queued === 0)
+            return
+
+        var ins = []
+        var rem = []
+        for (var k in queue) {
+            if (queue[k] === "install") ins.push(k)
+            else rem.push(k)
+        }
+        appliedInstall = ins
+        appliedRemove = rem
+
+        var cmds = []
+        if (ins.length > 0) cmds.push("sudo pacman -S --needed " + ins.join(" "))
+        if (rem.length > 0) cmds.push("sudo pacman -Rs " + rem.join(" "))
+
+        // pacman asks its own "Proceed?" question, so you see exactly what will change
+        var script = cmds.join("; ") + '; echo; printf "Press Enter to close... "; read _'
+
+        busy = true
+        messageBad = false
+        message = "Waiting for the terminal..."
+        setQueue({})
+
+        actionProc.command = [shell.terminal, "-e", "sh", "-c", script]
+        actionProc.running = true
+        shell.openPanel = ""                  // get out of the way
+    }
+
     Process {
         id: actionProc
-        stdout: SplitParser { onRead: line => page.noteLine(line) }
-        stderr: SplitParser { onRead: line => page.noteLine(line) }
-        onExited: code => page.actionDone(code)
+        onExited: page.checkResult()
+    }
+
+    // the terminal closed: ask pacman what is installed now and compare with what was wanted
+    function checkResult() {
+        busy = false
+        installedNow = []
+        verifyProc.command = ["sh", "-c", 'pacman -Qq "$@" 2>/dev/null', "sh"].concat(appliedInstall, appliedRemove)
+        verifyProc.running = true
+    }
+
+    Process {
+        id: verifyProc
+        stdout: SplitParser { onRead: line => page.installedNow.push(line.trim()) }
+        onExited: {
+            var have = {}
+            for (var i = 0; i < page.installedNow.length; i++)
+                have[page.installedNow[i]] = true
+
+            var okInstall = page.appliedInstall.filter(n => have[n] === true).length
+            var okRemove = page.appliedRemove.filter(n => have[n] !== true).length
+            var wanted = page.appliedInstall.length + page.appliedRemove.length
+
+            var parts = []
+            if (page.appliedInstall.length > 0)
+                parts.push("installed " + okInstall + " of " + page.appliedInstall.length)
+            if (page.appliedRemove.length > 0)
+                parts.push("removed " + okRemove + " of " + page.appliedRemove.length)
+
+            var text = parts.join(", ")
+            page.messageBad = okInstall + okRemove < wanted
+            page.message = text.charAt(0).toUpperCase() + text.slice(1)
+                         + (page.messageBad ? "  (something was cancelled or failed)" : "")
+            page.refresh()
+        }
     }
 
     onVisibleChanged: {
-        if (visible) {
-            if (mode === "installed" && installedAll.length === 0)
-                loadInstalled()
+        if (visible)
             searchInput.forceActiveFocus()
-        } else {
-            confirmName = ""
-        }
     }
 
     // ---------- layout ----------
@@ -271,8 +327,6 @@ Item {
                 font.pixelSize: 13
 
                 onTextChanged: {
-                    page.message = ""
-                    page.confirmName = ""
                     if (page.mode === "search") debounce.restart()
                     else page.applyFilter()
                 }
@@ -297,7 +351,6 @@ Item {
     }
 
     Text {
-        id: statusText
         y: top.height + 10
         width: page.width
         elide: Text.ElideRight
@@ -311,7 +364,7 @@ Item {
         id: list
         y: top.height + 36
         width: page.width
-        height: page.height - y
+        height: page.height - y - (page.queued > 0 ? 68 : 0)
         clip: true
         spacing: 6
         boundsBehavior: Flickable.StopAtBounds
@@ -325,11 +378,13 @@ Item {
             required property bool installed
             required property string desc
 
+            readonly property bool isQueued: page.queue[name] !== undefined
+
             width: ListView.view.width
             height: 58
             radius: 10
-            color: Theme.surface
-            border.color: Theme.line
+            color: isQueued ? Theme.redWash : Theme.surface
+            border.color: isQueued ? Theme.redDim : Theme.line
             border.width: 1
 
             Column {
@@ -385,33 +440,84 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 96
                 height: 30
-                enabled: !page.busy
-                opacity: enabled ? 1 : 0.4
-                active: page.confirmName === row.name
-                label: row.installed ? (active ? "Sure?" : "Remove") : "Install"
-                onClicked: {
-                    if (!row.installed) {
-                        page.act("install", row.name)
-                    } else if (page.confirmName === row.name) {
-                        page.act("remove", row.name)
-                    } else {
-                        page.confirmName = row.name
-                    }
-                }
+                active: row.isQueued
+                label: row.installed ? (row.isQueued ? "Queued" : "Remove")
+                                     : (row.isQueued ? "Added" : "Add")
+                onClicked: page.toggle(row.name, row.installed)
             }
         }
 
         Text {
             anchors.centerIn: parent
             width: parent.width - 60
-            horizontalAlignment: Text.AlignHCenter
+            horizontalAlignment: Text.AlignCenter
             wrapMode: Text.WordWrap
             visible: results.count === 0 && page.mode === "search" && searchInput.text.trim().length === 0
-            text: "Type a package name to search the official repositories.\nNo terminal needed: your password is asked in a small prompt."
+            text: "Search for packages, add everything you want, then press Apply.\nYour password is asked once, in the terminal."
             color: Theme.dim
             font.family: Theme.ui
             font.pixelSize: 12
             lineHeight: 1.4
+        }
+    }
+
+    // the bar that appears once something is queued
+    Rectangle {
+        visible: page.queued > 0
+        y: page.height - 58
+        width: page.width
+        height: 58
+        radius: 12
+        color: Theme.surface
+        border.color: Theme.redDim
+        border.width: 1
+
+        Column {
+            x: 16
+            width: parent.width - 16 - 220
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 3
+
+            Text {
+                text: page.summary()
+                color: Theme.paper
+                font.family: Theme.ui
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: page.queueNames()
+                color: Theme.grey
+                font.family: Theme.mono
+                font.pixelSize: 11
+            }
+        }
+
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            Btn {
+                width: 80
+                height: 34
+                label: "Clear"
+                onClicked: page.setQueue({})
+            }
+
+            Btn {
+                width: 120
+                height: 34
+                active: true
+                enabled: !page.busy
+                opacity: enabled ? 1 : 0.4
+                label: "Apply " + page.queued
+                onClicked: page.apply()
+            }
         }
     }
 }
