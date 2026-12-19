@@ -18,6 +18,8 @@ Item {
     property bool searchAgain: false
     property bool skipDesc: false
     property bool capped: false
+    property string source: "repo"      // "repo" (official repositories) or "aur"
+    property bool noYay: false
     property var installedAll: []
 
     // what is waiting to be applied: { "neovim": "install", "htop": "remove" }
@@ -40,22 +42,22 @@ Item {
         var i = 0
         var r = 0
         for (var k in q) {
-            if (q[k] === "install") i++
-            else r++
+            if (q[k] === "remove") r++
+            else i++
         }
         queue = q
         installCount = i
         removeCount = r
     }
 
-    function toggle(name, installed) {
+    function toggle(name, installed, repo) {
         if (!/^[A-Za-z0-9@._+-]+$/.test(name))
             return
         var q = Object.assign({}, queue)
         if (q[name] !== undefined)
             delete q[name]
         else
-            q[name] = installed ? "remove" : "install"
+            q[name] = installed ? "remove" : (repo === "aur" ? "aur" : "install")
         setQueue(q)
         message = ""
     }
@@ -95,6 +97,7 @@ Item {
         results.clear()
         skipDesc = false
         capped = false
+        noYay = false
 
         var q = searchInput.text.trim()
         if (q.length < 2) {
@@ -102,13 +105,31 @@ Item {
             return
         }
 
-        info = "Searching..."
-        searchProc.command = ["sh", "-c", 'pacman -Ss -- "$1" 2>/dev/null | head -n 300', "sh", escapeRegex(q)]
+        if (source === "aur") {
+            // yay would read a leading dash as an option, so it is dropped
+            var term = escapeRegex(q).replace(/^-+/, "")
+            if (term.length < 2) {
+                info = "Type at least 2 letters"
+                return
+            }
+            info = "Searching the AUR..."
+            searchProc.command = ["sh", "-c",
+                'command -v yay >/dev/null 2>&1 || { echo NOYAY; exit 0; }; ' +
+                'LC_ALL=C yay -Ssa "$1" 2>/dev/null | head -n 300', "sh", term]
+        } else {
+            info = "Searching..."
+            searchProc.command = ["sh", "-c", 'pacman -Ss -- "$1" 2>/dev/null | head -n 300', "sh", escapeRegex(q)]
+        }
         searchProc.running = true
     }
 
     // pacman -Ss prints "repo/name version [installed]" and then an indented description
     function parseSearchLine(line) {
+        if (line === "NOYAY") {
+            noYay = true
+            return
+        }
+
         if (line.length === 0)
             return
 
@@ -128,12 +149,22 @@ Item {
         if (!m)
             return
 
+        // AUR mode: ignore any official repository lines (and their descriptions)
+        if (source === "aur" && m[1] !== "aur") {
+            skipDesc = true
+            return
+        }
+
+        // yay prints "(+votes popularity)" and "(Installed)"; pacman prints "[installed]"
+        var votes = m[4].match(/\(\+(\d+)\s/)
+
         skipDesc = false
         results.append({
             repo: m[1],
             name: m[2],
             version: m[3],
-            installed: m[4].indexOf("[installed") >= 0,
+            installed: m[4].indexOf("[installed") >= 0 || m[4].indexOf("(Installed") >= 0,
+            extra: votes ? "+" + votes[1] + " votes" : "",
             desc: ""
         })
     }
@@ -147,7 +178,9 @@ Item {
                 page.runSearch()
                 return
             }
-            if (results.count === 0)
+            if (page.noYay)
+                page.info = "yay is not installed (it is needed to search the AUR)"
+            else if (results.count === 0)
                 page.info = "Nothing found"
             else if (page.capped)
                 page.info = "Showing the first " + page.maxResults + " matches. Try a more specific search."
@@ -172,7 +205,7 @@ Item {
         for (var i = 0; i < installedAll.length; i++) {
             var p = installedAll[i]
             if (f === "" || p.name.toLowerCase().indexOf(f) >= 0)
-                results.append({ repo: "local", name: p.name, version: p.version, installed: true, desc: "" })
+                results.append({ repo: "local", name: p.name, version: p.version, installed: true, extra: "", desc: "" })
         }
         info = ""
     }
@@ -200,6 +233,14 @@ Item {
             loadInstalled()
     }
 
+    function setSource(s) {
+        if (source === s)
+            return
+        source = s
+        message = ""
+        runSearch()
+    }
+
     function refresh() {
         if (mode === "installed")
             loadInstalled()
@@ -214,16 +255,19 @@ Item {
             return
 
         var ins = []
+        var aur = []
         var rem = []
         for (var k in queue) {
             if (queue[k] === "install") ins.push(k)
+            else if (queue[k] === "aur") aur.push(k)
             else rem.push(k)
         }
-        appliedInstall = ins
+        appliedInstall = ins.concat(aur)
         appliedRemove = rem
 
         var cmds = []
         if (ins.length > 0) cmds.push("sudo pacman -S --needed " + ins.join(" "))
+        if (aur.length > 0) cmds.push("yay -S --needed " + aur.join(" "))
         if (rem.length > 0) cmds.push("sudo pacman -Rs " + rem.join(" "))
 
         // pacman asks its own "Proceed?" question, so you see exactly what will change
@@ -350,9 +394,33 @@ Item {
         onTriggered: page.userSearch()
     }
 
+    // where to search: the official repositories or the AUR
+    Row {
+        visible: page.mode === "search"
+        x: page.width - width
+        y: top.height + 5
+        spacing: 6
+
+        Btn {
+            width: 84
+            height: 26
+            label: "Official"
+            active: page.source === "repo"
+            onClicked: page.setSource("repo")
+        }
+
+        Btn {
+            width: 64
+            height: 26
+            label: "AUR"
+            active: page.source === "aur"
+            onClicked: page.setSource("aur")
+        }
+    }
+
     Text {
         y: top.height + 10
-        width: page.width
+        width: page.width - (page.mode === "search" ? 170 : 0)
         elide: Text.ElideRight
         text: page.message !== "" ? page.message : page.info
         color: page.messageBad ? Theme.amber : Theme.grey
@@ -376,6 +444,7 @@ Item {
             required property string name
             required property string version
             required property bool installed
+            required property string extra
             required property string desc
 
             readonly property bool isQueued: page.queue[name] !== undefined
@@ -416,7 +485,7 @@ Item {
                     Text {
                         anchors.baseline: nameText.baseline
                         visible: row.repo !== "local"
-                        text: row.repo + (row.installed ? "  ·  installed" : "")
+                        text: row.repo + (row.extra !== "" ? "  ·  " + row.extra : "") + (row.installed ? "  ·  installed" : "")
                         color: row.installed ? Theme.red : Theme.dim
                         font.family: Theme.ui
                         font.pixelSize: 11
@@ -443,7 +512,7 @@ Item {
                 active: row.isQueued
                 label: row.installed ? (row.isQueued ? "Queued" : "Remove")
                                      : (row.isQueued ? "Added" : "Add")
-                onClicked: page.toggle(row.name, row.installed)
+                onClicked: page.toggle(row.name, row.installed, row.repo)
             }
         }
 
@@ -453,7 +522,9 @@ Item {
             horizontalAlignment: Text.AlignCenter
             wrapMode: Text.WordWrap
             visible: results.count === 0 && page.mode === "search" && searchInput.text.trim().length === 0
-            text: "Search for packages, add everything you want, then press Apply.\nYour password is asked once, in the terminal."
+            text: "Search for packages, add everything you want, then press Apply.\n" +
+                  (page.source === "aur" ? "AUR packages are built from user recipes, so check before installing.\nYour password is asked in the terminal."
+                                           : "Your password is asked once, in the terminal.")
             color: Theme.dim
             font.family: Theme.ui
             font.pixelSize: 12
