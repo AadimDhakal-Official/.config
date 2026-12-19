@@ -228,10 +228,22 @@ ShellRoot {
         }
     }
 
+    // the screen of the monitor that has focus (falls back to the first one)
+    function focusedScreen() {
+        var m = Hyprland.focusedMonitor
+        if (m) {
+            for (var i = 0; i < Quickshell.screens.length; i++) {
+                if (Quickshell.screens[i].name === m.name)
+                    return Quickshell.screens[i]
+            }
+        }
+        return Quickshell.screens[0]
+    }
+
     // lets a keybind open the control center:  qs ipc call controlcenter toggle
     IpcHandler {
         target: "controlcenter"
-        function toggle(): void { root.togglePanel("settings", Quickshell.screens[0]) }
+        function toggle(): void { root.togglePanel("settings", root.focusedScreen()) }
     }
 
     // terminal used to run updates (needs "-e"; kitty, alacritty and foot all work)
@@ -1465,7 +1477,7 @@ ShellRoot {
                             }
 
                             delegate: Rectangle {
-                                id: netRow
+                                id: netItem
                                 required property var modelData
 
                                 width: networkList.width
@@ -1487,8 +1499,8 @@ ShellRoot {
                                     spacing: 8
 
                                     Text {
-                                        text: netRow.modelData.known ? "■" : "□"
-                                        color: netRow.modelData.known ? root.accent : root.grey
+                                        text: netItem.modelData.known ? "■" : "□"
+                                        color: netItem.modelData.known ? root.accent : root.grey
                                         font.pixelSize: 9
                                         font.family: Theme.ui
                                     }
@@ -1496,7 +1508,7 @@ ShellRoot {
                                     Text {
                                         width: 220
                                         elide: Text.ElideRight
-                                        text: netRow.modelData.name
+                                        text: netItem.modelData.name
                                         color: root.white
                                         font.family: Theme.ui
                                         font.pixelSize: 10
@@ -1521,8 +1533,8 @@ ShellRoot {
                                             width: 3
                                             height: 5 + index * 3
                                             y: 14 - height
-                                            color: netRow.modelData.stateChanging ? root.grey
-                                                 : netRow.modelData.signalStrength > index * 0.25
+                                            color: netItem.modelData.stateChanging ? root.grey
+                                                 : netItem.modelData.signalStrength > index * 0.25
                                                    ? root.accent : root.border
                                         }
                                     }
@@ -1532,7 +1544,7 @@ ShellRoot {
                                     id: rowArea
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: root.selectNetwork(netRow.modelData)
+                                    onClicked: root.selectNetwork(netItem.modelData)
                                 }
                             }
                         }
@@ -1588,9 +1600,7 @@ ShellRoot {
                             Rectangle {
                                 width: parent.width - 116
                                 height: 29
-                                color: true
-                                       ? (hover6.containsMouse ? Qt.lighter(root.accent, 1.15) : root.accent)
-                                       : (hover6.containsMouse ? root.surface : root.black)
+                                color: hover6.containsMouse ? Qt.lighter(root.accent, 1.15) : root.accent
                                 border.color: root.border
                                 border.width: 1
                                 radius: 7
@@ -1598,7 +1608,7 @@ ShellRoot {
                                 Text {
                                     anchors.centerIn: parent
                                     text: "Connect"
-                                    color: true ? root.textOnAccent : root.white
+                                    color: root.textOnAccent
                                     font.family: Theme.ui
                                     font.pixelSize: 10
                                     font.bold: true

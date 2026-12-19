@@ -4,7 +4,6 @@ Rectangle {
     id: btn
     property string label: ""
     property bool active: false
-    property bool glow: false      // kept so older code still works; no visual any more
     signal clicked()
 
     width: 130

@@ -37,7 +37,6 @@ Grid {
         width: toggles.buttonWidth
         label: "Do not disturb"
         active: toggles.dnd
-        glow: toggles.dnd
         onClicked: Quickshell.execDetached(["swaync-client", "-d", "-sw"])
     }
 
