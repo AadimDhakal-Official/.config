@@ -565,6 +565,7 @@ ShellRoot {
                 Rectangle { width: 1; height: 16; color: root.border; anchors.verticalCenter: parent.verticalCenter }
 
                 Row {
+                    id: wsRow
                     spacing: 2
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -641,6 +642,33 @@ ShellRoot {
                             }
                         }
                     }
+                }
+
+                // ACTIVE WINDOW TITLE (hidden while no window is focused or when there is no room)
+
+                Rectangle {
+                    visible: winTitle.show
+                    width: 1
+                    height: 16
+                    color: root.border
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                Text {
+                    id: winTitle
+
+                    // space between the workspaces and the clock island (less the paddings and gaps)
+                    readonly property real room: bar.width / 2 - (clockRow.width + 32) / 2 - wsRow.width - 108
+                    readonly property bool show: text !== "" && room >= 60
+
+                    visible: show
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(220, room)
+                    elide: Text.ElideRight
+                    text: Hyprland.activeToplevel ? Hyprland.activeToplevel.title : ""
+                    color: root.grey
+                    font.family: Theme.ui
+                    font.pixelSize: 12
                 }
             }
 
