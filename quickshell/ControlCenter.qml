@@ -141,6 +141,102 @@ PanelWindow {
             Quickshell.execDetached(["systemctl", cmd])
     }
 
+    // ---------- display: night light and monitors ----------
+
+    property bool hasSunset: true         // turns false if hyprsunset is not installed
+    property bool nightOn: false          // remembered here: hyprsunset cannot be asked reliably
+    property int nightTemp: 4000
+    property var monitors: []
+
+    Process {
+        command: ["sh", "-c", "command -v hyprsunset >/dev/null 2>&1"]
+        running: win.visible && shell.settingsPage === "DISPLAY"
+        onExited: (code, status) => win.hasSunset = (code === 0)
+    }
+
+    // starts the hyprsunset daemon if it is not running, then sets the colour temperature
+    function setNight(on, kelvin) {
+        nightOn = on
+        if (kelvin > 0)
+            nightTemp = kelvin
+        Quickshell.execDetached(["sh", "-c", on
+            ? 'pgrep -x hyprsunset >/dev/null || { setsid -f hyprsunset >/dev/null 2>&1; sleep 0.5; }; hyprctl hyprsunset temperature "$1"'
+            : 'hyprctl hyprsunset identity',
+            "sh", String(nightTemp)])
+    }
+
+    // refresh rates this monitor supports at its current resolution, highest first
+    function ratesFor(m) {
+        var seen = {}
+        var out = []
+        var modes = m.availableModes || []
+        for (var i = 0; i < modes.length; i++) {
+            var r = modes[i].match(/^(\d+)x(\d+)@([\d.]+)Hz$/)
+            if (!r || parseInt(r[1]) !== m.width || parseInt(r[2]) !== m.height)
+                continue
+            var key = parseFloat(r[3]).toFixed(2)
+            if (seen[key])
+                continue
+            seen[key] = true
+            out.push(key)
+        }
+        out.sort((a, b) => parseFloat(b) - parseFloat(a))
+        return out
+    }
+
+    function loadMonitors() {
+        if (!monitorProc.running)
+            monitorProc.running = true
+    }
+
+    Process {
+        id: monitorProc
+        command: ["hyprctl", "monitors", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    win.monitors = JSON.parse(text).map(m => ({
+                        name: m.name,
+                        width: m.width,
+                        height: m.height,
+                        x: m.x,
+                        y: m.y,
+                        scale: m.scale,
+                        refresh: m.refreshRate,
+                        rates: win.ratesFor(m)
+                    }))
+                } catch (e) {
+                    win.monitors = []
+                }
+            }
+        }
+    }
+
+    // keeps the list fresh while the Display page is open (also picks up plugged-in monitors)
+    Timer {
+        interval: 2000
+        repeat: true
+        triggeredOnStart: true
+        running: win.visible && shell.settingsPage === "DISPLAY"
+        onTriggered: win.loadMonitors()
+    }
+
+    // Changes only the refresh rate: same resolution, position and scale.
+    // Hyprland uses a Lua config here, so this goes through hyprctl eval (hyprctl keyword does not work).
+    // It lasts until Hyprland reloads its config.
+    function setRefresh(m, rate) {
+        if (!/^[A-Za-z0-9_-]+$/.test(m.name) || !/^[0-9.]+$/.test(rate))
+            return
+
+        var lua = 'hl.monitor({ output = "' + m.name + '", mode = "' + m.width + "x" + m.height + "@" + rate +
+                  '", position = "' + m.x + "x" + m.y + '", scale = ' + m.scale + ' })'
+        Quickshell.execDetached(["hyprctl", "eval", lua])
+
+        // show the new rate right away; the next poll confirms it
+        monitors = monitors.map(x => x.name === m.name
+                                ? Object.assign({}, x, { refresh: parseFloat(rate) }) : x)
+    }
+
     // ---------- pages and sidebar search ----------
 
     readonly property var pages: [
@@ -691,6 +787,116 @@ PanelWindow {
                                 onClicked: shell.setBrightness(modelData)
                             }
                         }
+                    }
+                }
+
+                Card {
+                    width: parent.width
+                    title: "Night light"
+
+                    ToggleSwitch {
+                        visible: win.hasSunset
+                        width: parent.width
+                        label: "Night light"
+                        sub: win.nightOn ? "On  ·  " + win.nightTemp + " K" : "Off"
+                        checked: win.nightOn
+                        onToggled: win.setNight(!win.nightOn, 0)
+                    }
+
+                    Row {
+                        visible: win.hasSunset
+                        spacing: 10
+
+                        Repeater {
+                            model: [
+                                { label: "Soft",      kelvin: 5000 },
+                                { label: "Warm",      kelvin: 4000 },
+                                { label: "Very warm", kelvin: 3000 }
+                            ]
+
+                            Btn {
+                                required property var modelData
+                                width: 140
+                                label: modelData.label
+                                active: win.nightOn && win.nightTemp === modelData.kelvin
+                                onClicked: win.setNight(true, modelData.kelvin)
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: !win.hasSunset
+                        text: "Night light needs hyprsunset:  sudo pacman -S hyprsunset"
+                        color: shell.grey
+                        font.family: Theme.ui
+                        font.pixelSize: 12
+                    }
+                }
+
+                Card {
+                    width: parent.width
+                    title: "Monitors"
+
+                    Column {
+                        width: parent.width
+
+                        Repeater {
+                            model: win.monitors
+
+                            Column {
+                                id: mon
+                                required property var modelData
+                                required property int index
+                                width: parent.width
+                                spacing: 8
+
+                                InfoRow {
+                                    width: parent.width
+                                    label: mon.modelData.name
+                                    value: mon.modelData.width + "x" + mon.modelData.height + " @ " +
+                                           Math.round(mon.modelData.refresh) + " Hz  ·  scale " +
+                                           (Math.round(mon.modelData.scale * 100) / 100)
+                                    last: mon.modelData.rates.length > 1 ||
+                                          mon.index === win.monitors.length - 1
+                                }
+
+                                Row {
+                                    visible: mon.modelData.rates.length > 1
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: mon.modelData.rates
+
+                                        Btn {
+                                            required property string modelData
+                                            width: 96
+                                            height: 30
+                                            label: parseFloat(modelData) + " Hz"
+                                            active: Math.abs(mon.modelData.refresh - parseFloat(modelData)) < 0.03
+                                            onClicked: win.setRefresh(mon.modelData, modelData)
+                                        }
+                                    }
+                                }
+
+                                Item { width: 1; height: 6 }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: win.monitors.some(m => m.rates.length > 1)
+                        text: "Refresh rate changes last until Hyprland reloads. To keep one, set it in hyprland.lua."
+                        color: shell.grey
+                        font.family: Theme.ui
+                        font.pixelSize: 11
+                    }
+
+                    Text {
+                        visible: win.monitors.length === 0
+                        text: "No monitor information available"
+                        color: shell.grey
+                        font.family: Theme.ui
+                        font.pixelSize: 12
                     }
                 }
             }
