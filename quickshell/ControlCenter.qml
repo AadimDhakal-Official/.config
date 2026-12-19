@@ -27,6 +27,8 @@ PanelWindow {
         if (visible) {
             searchInput.text = ""
             searchInput.forceActiveFocus()
+        } else {
+            win.setScan(false)
         }
     }
 
@@ -39,6 +41,7 @@ PanelWindow {
     readonly property real micVolume: mic && mic.audio ? mic.audio.volume : 0
     readonly property bool micMuted: !!(mic && mic.audio && mic.audio.muted)
     readonly property bool bluetoothOn: !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled)
+    readonly property bool scanning: !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.discovering)
     readonly property real battery: UPower.displayDevice.ready ? UPower.displayDevice.percentage : 0
     readonly property string wifiName: shell.connectedName() === "OFFLINE" ? "Not connected" : shell.connectedName()
 
@@ -58,6 +61,21 @@ PanelWindow {
             if (list[i].connected) return list[i].name
         }
         return ""
+    }
+
+    // scanning drains the battery, so it only runs while the Bluetooth page is open
+    function setScan(on) {
+        var a = Bluetooth.defaultAdapter
+        if (a && a.enabled)
+            a.discovering = on
+    }
+
+    Connections {
+        target: win.shell
+        function onSettingsPageChanged() {
+            if (win.shell.settingsPage !== "BLUETOOTH")
+                win.setScan(false)
+        }
     }
 
     // ---------- about this computer (read once when the window first opens) ----------
@@ -891,30 +909,97 @@ PanelWindow {
                         onToggled: if (Bluetooth.defaultAdapter)
                             Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled
                     }
+
+                    ToggleSwitch {
+                        width: parent.width
+                        label: "Scan for devices"
+                        sub: !win.bluetoothOn ? "Turn Bluetooth on first"
+                             : win.scanning ? "Scanning..." : "Off"
+                        checked: win.scanning
+                        onToggled: win.setScan(!win.scanning)
+                    }
                 }
 
                 Card {
                     width: parent.width
-                    title: "Devices  (click to connect or disconnect)"
+                    title: "Devices  (click to connect, pair or disconnect)"
 
                     ListView {
+                        id: btList
                         width: parent.width
-                        height: 260
+                        height: 240
                         clip: true
                         spacing: 8
                         boundsBehavior: Flickable.StopAtBounds
-                        model: Bluetooth.devices
+
+                        // connected first, then paired, then new devices.
+                        // Unnamed new devices (just a MAC address) are hidden.
+                        model: ScriptModel {
+                            values: [...Bluetooth.devices.values]
+                                .filter(d => d.connected || d.paired ||
+                                             !/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/i.test(d.name))
+                                .sort((a, b) =>
+                                    (b.connected - a.connected) ||
+                                    (b.paired - a.paired) ||
+                                    a.name.localeCompare(b.name))
+                        }
+
+                        Text {
+                            parent: btList
+                            anchors.centerIn: parent
+                            visible: btList.count === 0
+                            text: !win.bluetoothOn ? "Bluetooth is off"
+                                : win.scanning ? "Looking for devices..."
+                                : "No devices. Turn on scanning to find some."
+                            color: Theme.dim
+                            font.family: Theme.ui
+                            font.pixelSize: 12
+                        }
 
                         delegate: Tile {
+                            id: dev
                             required property var modelData
+                            property bool connectAfterPair: false
+
                             width: ListView.view.width
                             height: 52
                             title: modelData.name
-                            subtitle: modelData.connected ? "Connected" : "Not connected"
+                            subtitle: modelData.connected
+                                      ? "Connected" + (modelData.batteryAvailable
+                                                       ? "  ·  " + Math.round(modelData.battery * 100) + "%" : "")
+                                      : modelData.pairing ? "Pairing..."
+                                      : modelData.paired ? "Paired" : "New device"
                             active: modelData.connected
-                            onClicked: modelData.connected ? modelData.disconnect()
-                                                           : modelData.connect()
+                            onClicked: {
+                                if (modelData.connected) {
+                                    modelData.disconnect()
+                                } else if (modelData.paired) {
+                                    modelData.connect()
+                                } else if (!modelData.pairing) {
+                                    connectAfterPair = true
+                                    modelData.pair()
+                                }
+                            }
+
+                            // connect straight after a pairing that you started here
+                            Connections {
+                                target: dev.modelData
+                                ignoreUnknownSignals: true
+                                function onPairedChanged() {
+                                    if (dev.connectAfterPair && dev.modelData.paired) {
+                                        dev.connectAfterPair = false
+                                        dev.modelData.connect()
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    Text {
+                        text: "Pairing works for devices that need no PIN, like most headphones and speakers"
+                        color: shell.grey
+                        font.family: Theme.ui
+                        font.pixelSize: 11
                     }
                 }
             }
