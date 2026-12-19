@@ -1,10 +1,10 @@
-/* jupiter: rofi theme, same palette and stamp as the shell.
+/* jupiter: a simple rofi theme, same palette as the shell.
 
    Install:  mkdir -p ~/.config/rofi && cp jupiter.rasi config.rasi ~/.config/rofi/
    Launch:   rofi -show drun
-   Switch modes with the buttons at the bottom or Ctrl+Tab.
+   Switch modes (Apps, Run, Windows, Files) with Ctrl+Tab.
 
-   Fonts (optional, Qt/Pango fall back quietly): ttf-oswald inter-font ttf-jetbrains-mono noto-fonts */
+   Font (optional, falls back quietly): inter-font */
 
 configuration {
     show-icons: true;
@@ -13,8 +13,8 @@ configuration {
     display-window: "Windows";
     display-filebrowser: "Files";
 
-    /* app name, with its generic name ("Web Browser") small and dim after it */
-    drun-display-format: "{name} <span size='small' foreground='#6a625e'>{generic}</span>";
+    /* just the app name; windows also show their title, small and dim */
+    drun-display-format: "{name}";
     window-format: "{c}  <span size='small' foreground='#6a625e'>{t}</span>";
 
     matching: "fuzzy";
@@ -28,17 +28,13 @@ configuration {
 * {
     black:     #0b0909;
     surface:   #141111;
-    raised:    #1d1919;
-    hover:     #272121;
     line:      #2b2525;
     paper:     #ebe5dc;
     grey:      #9a918b;
     dim:       #6a625e;
     red:       #d2191e;
-    reddim:    #7d1215;
     redwash:   #2a1315;
     amber:     #e0a63a;
-    textonred: #fff4ee;
 
     font: "Inter 13";
     background-color: transparent;
@@ -48,48 +44,33 @@ configuration {
 window {
     location: center;
     anchor: center;
-    y-offset: -50px;
-    width: 660px;
-    background-color: #0b0909f5;
+    y-offset: -60px;
+    width: 540px;
+    background-color: #0b0909f7;
     border: 1px;
     border-color: @line;
-    border-radius: 14px;
+    border-radius: 16px;
 }
 
 mainbox {
-    padding: 14px;
-    spacing: 12px;
-    children: [ inputbar, message, listview, bottom-bar ];
+    padding: 18px;
+    spacing: 14px;
+    children: [ inputbar, message, listview ];
 }
 
-/* ---------- search bar: stamp, mode name, text, result count ---------- */
+/* ---------- search: the mode name (dim) and what you type ---------- */
 
 inputbar {
     background-color: @surface;
-    border: 1px;
-    border-color: @line;
-    border-radius: 10px;
-    padding: 8px 12px;
-    spacing: 12px;
-    children: [ textbox-stamp, prompt, entry, num-filtered-rows, textbox-num-sep, num-rows ];
-}
-
-textbox-stamp {
-    expand: false;
-    str: "प";
-    font: "Noto Sans Devanagari Bold 15";
-    text-color: @red;
-    border: 2px;
-    border-color: @red;
-    border-radius: 7px;
-    padding: 2px 8px;
-    vertical-align: 0.5;
+    border-radius: 12px;
+    padding: 14px 16px;
+    spacing: 10px;
+    children: [ prompt, entry ];
 }
 
 prompt {
     expand: false;
-    text-color: @red;
-    font: "Oswald 14";
+    text-color: @dim;
     vertical-align: 0.5;
 }
 
@@ -100,55 +81,31 @@ entry {
     vertical-align: 0.5;
 }
 
-num-filtered-rows,
-num-rows,
-textbox-num-sep {
-    expand: false;
-    text-color: @dim;
-    font: "JetBrains Mono 11";
-    vertical-align: 0.5;
-}
-
-textbox-num-sep {
-    str: "/";
-}
-
 /* ---------- results ---------- */
 
 listview {
-    lines: 8;
+    lines: 6;
     columns: 1;
-    spacing: 4px;
+    spacing: 2px;
     fixed-height: false;
-    scrollbar: true;
-}
-
-scrollbar {
-    width: 4px;
-    handle-width: 4px;
-    handle-color: @reddim;
-    background-color: transparent;
-    border-radius: 2px;
-    margin: 0px 0px 0px 6px;
+    scrollbar: false;
 }
 
 element {
-    padding: 8px 12px;
+    padding: 10px 14px;
     spacing: 14px;
-    border: 1px;
-    border-color: transparent;
     border-radius: 10px;
 }
 
 element-icon {
-    size: 28px;
+    size: 30px;
     vertical-align: 0.5;
 }
 
 element-text {
     vertical-align: 0.5;
     markup: true;
-    highlight: bold #d2191e;
+    highlight: bold;
 }
 
 element normal.normal,
@@ -157,11 +114,9 @@ element alternate.normal {
     text-color: @paper;
 }
 
-/* same look as an active tile in the control center */
 element selected.normal,
 element selected.active {
     background-color: @redwash;
-    border-color: @reddim;
     text-color: @paper;
 }
 
@@ -176,7 +131,7 @@ element selected.urgent {
     text-color: @amber;
 }
 
-/* ---------- messages ---------- */
+/* ---------- messages (only shown when rofi has something to tell you) ---------- */
 
 message {
     background-color: @surface;
@@ -186,46 +141,4 @@ message {
 
 textbox {
     text-color: @grey;
-}
-
-/* ---------- bottom bar: mode buttons and key hints ---------- */
-
-bottom-bar {
-    expand: false;
-    orientation: horizontal;
-    spacing: 10px;
-    children: [ mode-switcher, textbox-hint ];
-}
-
-mode-switcher {
-    expand: false;
-    spacing: 6px;
-    width: 400px;
-}
-
-button {
-    padding: 6px 4px;
-    border: 1px;
-    border-color: @line;
-    border-radius: 8px;
-    background-color: @surface;
-    text-color: @grey;
-    font: "Inter 12";
-    horizontal-align: 0.5;
-    cursor: pointer;
-}
-
-button selected {
-    background-color: @red;
-    border-color: @red;
-    text-color: @textonred;
-}
-
-textbox-hint {
-    expand: true;
-    str: "↵ open   ·   esc close";
-    horizontal-align: 1;
-    vertical-align: 0.5;
-    text-color: @dim;
-    font: "Inter 11";
 }
